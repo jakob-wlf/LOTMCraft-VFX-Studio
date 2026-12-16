@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VFX Studio - LOTMCraft</title>
+  <link rel="stylesheet" href="css/studio.css">
+</head>
+<body>
+  <header id="top">
+    <div class="brand"><span class="logo">✦</span> VFX Studio</div>
+    <input id="effectName" class="title-input" spellcheck="false" title="Effect name (becomes the Java class name)">
+    <div class="toolbar">
+      <button id="btnNew" title="Start from a template">New…</button>
+      <button id="btnOpen" title="Open a .vfx.json file or an exported .java file">Open…</button>
+      <button id="btnSave" title="Save as .vfx.json (Ctrl+S)">Save</button>
+      <button id="btnImport" title="Paste an exported Java class or .vfx.json text">Import…</button>
+      <span class="sep"></span>
+      <button id="btnUndo" title="Undo (Ctrl+Z)">↶</button>
+      <button id="btnRedo" title="Redo (Ctrl+Y)">↷</button>
+      <span class="sep"></span>
+      <button id="btnHelp" title="How it works (F1)">Help</button>
+      <button id="btnExport" class="primary" title="Java code for the mod (Ctrl+E)">Export Java</button>
+    </div>
+    <input id="fileInput" type="file" accept=".json,.java,.txt" hidden>
+  </header>
+
+  <main>
+    <aside id="left" class="panel">
+      <div class="panel-head">
+        <span>Layers</span>
+        <div class="menu-wrap">
+          <button id="btnAddLayer" class="small primary">+ Add</button>
+          <div id="addMenu" class="menu" hidden></div>
+        </div>
+      </div>
+      <ul id="layerList"></ul>
+      <div class="hint" id="layerHint">Drawn top to bottom. <b>Ink</b> layers (normal blending) always go under <b>light</b> layers (additive).</div>
+      <div id="problems"></div>
+    </aside>
+
+    <section id="center">
+      <div id="viewWrap">
+        <canvas id="view"></canvas>
+        <div id="flash"></div>
+        <div id="cine" hidden>
+          <div class="bar top"></div>
+          <div class="bar bottom"></div>
+          <div class="caption"></div>
+          <div class="skip">Hold <b>Shift</b> to skip</div>
+          <div class="fade"></div>
+        </div>
+        <div id="viewInfo"></div>
+        <div id="viewEvents"></div>
+        <div id="viewError" hidden></div>
+        <div id="previewBox" class="floating">
+          <button id="previewToggle" class="small">Preview ▾</button>
+          <div id="previewBody"></div>
+        </div>
+        <div class="view-help">Drag: orbit · Right-drag / Shift-drag: pan · Wheel: zoom · Double-click: reset · 1-5: camera views · 6: cutscene camera</div>
+      </div>
+      <div id="tracks"></div>
+      <div id="timeline">
+        <button id="btnRestart" class="icon" title="Back to the start (Home)">⏮</button>
+        <button id="btnPlay" class="icon" title="Play / pause (Space)">⏸</button>
+        <input id="scrub" type="range" min="0" max="60" step="0.05" value="0">
+        <span id="timeLabel" class="mono"></span>
+        <select id="speed" title="Playback speed">
+          <option value="0.1">0.1×</option>
+          <option value="0.25">0.25×</option>
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="2">2×</option>
+        </select>
+        <label class="check" title="Start again when it ends"><input id="loop" type="checkbox" checked> Loop</label>
+        <button id="btnRecord" class="icon rec" title="Record a WebM video of one play-through (R)">●</button>
+      </div>
+    </section>
+
+    <aside id="right" class="panel">
+      <div class="tabs">
+        <button data-tab="layer" class="active">Layer</button>
+        <button data-tab="effect">Effect</button>
+        <button data-tab="cutscene">Cutscene</button>
+        <button data-tab="ref">Reference</button>
+      </div>
+      <div id="inspector"></div>
+    </aside>
+  </main>
+
+  <div id="modal" hidden>
+    <div class="dialog">
+      <div class="dialog-head"><span id="modalTitle"></span><button id="modalClose" class="icon" title="Close (Esc)">✕</button></div>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+  <div id="popup" class="menu" hidden></div>
+  <div id="toast" hidden></div>
+  <datalist id="soundIds">
+    <option value="minecraft:block.beacon.activate"></option>
+    <option value="minecraft:block.beacon.deactivate"></option>
+    <option value="minecraft:block.beacon.power_select"></option>
+    <option value="minecraft:block.amethyst_block.chime"></option>
+    <option value="minecraft:block.amethyst_block.resonate"></option>
+    <option value="minecraft:block.enchantment_table.use"></option>
+    <option value="minecraft:block.end_portal.spawn"></option>
+    <option value="minecraft:block.end_portal_frame.fill"></option>
+    <option value="minecraft:block.respawn_anchor.charge"></option>
+    <option value="minecraft:block.respawn_anchor.deplete"></option>
+    <option value="minecraft:block.portal.trigger"></option>
+    <option value="minecraft:block.conduit.activate"></option>
+    <option value="minecraft:block.glass.break"></option>
+    <option value="minecraft:block.bell.use"></option>
+    <option value="minecraft:block.fire.ambient"></option>
+    <option value="minecraft:block.sculk_shrieker.shriek"></option>
+    <option value="minecraft:entity.evoker.cast_spell"></option>
+    <option value="minecraft:entity.evoker.prepare_summon"></option>
+    <option value="minecraft:entity.illusioner.cast_spell"></option>
+    <option value="minecraft:entity.illusioner.mirror_move"></option>
+    <option value="minecraft:entity.blaze.shoot"></option>
+    <option value="minecraft:entity.wither.shoot"></option>
+    <option value="minecraft:entity.wither.spawn"></option>
+    <option value="minecraft:entity.ender_dragon.growl"></option>
+    <option value="minecraft:entity.enderman.teleport"></option>
+    <option value="minecraft:entity.lightning_bolt.thunder"></option>
+    <option value="minecraft:entity.lightning_bolt.impact"></option>
+    <option value="minecraft:entity.generic.explode"></option>
+    <option value="minecraft:entity.firework_rocket.blast"></option>
+    <option value="minecraft:entity.firework_rocket.twinkle"></option>
+    <option value="minecraft:entity.player.attack.sweep"></option>
+    <option value="minecraft:entity.warden.sonic_boom"></option>
+    <option value="minecraft:entity.allay.item_thrown"></option>
+    <option value="minecraft:item.trident.thunder"></option>
+    <option value="minecraft:item.trident.riptide_3"></option>
+    <option value="minecraft:item.totem.use"></option>
+    <option value="minecraft:item.chorus_fruit.teleport"></option>
+    <option value="minecraft:ambient.cave"></option>
+  </datalist>
+
+  <script src="js/vfxmath.js"></script>
+  <script src="js/canvas.js"></script>
+  <script src="js/expr.js"></script>
+  <script src="js/camera.js"></script>
+  <script src="js/model.js"></script>
+  <script src="js/compiler.js"></script>
+  <script src="js/templates.js"></script>
+  <script src="js/viewport.js"></script>
+  <script src="js/tools.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>

@@ -1,0 +1,510 @@
+/*
+ * VFX Studio - the effect model: layer types, their fields and defaults.
+ * An effect is plain JSON (saved as .vfx.json and embedded in exported Java), so keep this format stable: add
+ * fields with defaults rather than renaming them (normalize() fills in anything missing).
+ */
+(function (root) {
+  'use strict';
+  const VFX = root.VFX || (root.VFX = {});
+
+  const ANCHORS = [
+    ['origin', 'Origin (feet / effect position)'],
+    ['chest', 'Chest (60% of height)'],
+    ['eye', 'Eyes'],
+    ['top', 'Top of head'],
+    ['hand', 'Hand (in front of the eyes)'],
+    ['end', 'End point (directional effects)'],
+  ];
+  const ORIENTS = [
+    ['ground', 'Ground (flat, horizontal)'],
+    ['billboard', 'Billboard (faces the camera)'],
+    ['axis', 'Upright, turns to the camera'],
+    ['facing', 'Upright, faces where the entity faces'],
+    ['look', 'Faces along the entity\'s look'],
+    ['path', 'Faces along the start → end path'],
+  ];
+  const ANCHOR_JAVA = ['ORIGIN', 'CHEST', 'EYE', 'TOP', 'HAND', 'END'];
+  const ORIENT_JAVA = ['GROUND', 'BILLBOARD', 'AXIS_BILLBOARD', 'FACING', 'LOOK', 'PATH'];
+
+  // prop helper: [key, label, default, kind, help]
+  const P = (key, label, def, kind = 'expr', help = '') => ({ key, label, def, kind, help });
+
+  /**
+   * Layer types. call(a) builds the canvas call from compiled arguments: a.<prop> for each prop, a.c1 / a.c2 / a.c3
+   * for the colour slots. The same text works in Java and JavaScript.
+   */
+  const TYPES = {
+    ring: {
+      label: 'Ring', icon: '◯', group: 'Shapes',
+      desc: 'A ring or arc round the layer\'s centre. Sweep < 360 makes an arc; animate start for a spinning arc.',
+      props: [P('radius', 'Radius', '1.5'), P('width', 'Width', '0.06'), P('start', 'Arc start °', '0', 'deg'),
+        P('sweep', 'Sweep °', '360', 'deg', 'how much of the circle is drawn'), P('segments', 'Segments', '64', 'int'),
+        P('soft', 'Softness', '0', 'expr', '0 = hard band, 1 = feathered edges (a glow ring)')],
+      colors: [['Colour (arc start)'], ['Arc end colour', true]],
+      call: (a) => `c.ring(f, ${a.radius}, ${a.width}, ${a.start}, ${a.sweep}, ${a.segments}, ${a.soft}, ${a.c1}, ${a.c2})`,
+    },
+    disc: {
+      label: 'Disc', icon: '●', group: 'Shapes',
+      desc: 'A filled disc, centre colour fading to the edge colour. Ink discs make shadows and scorch marks.',
+      props: [P('radius', 'Radius', '1.5'), P('segments', 'Segments', '48', 'int')],
+      colors: [['Centre colour'], ['Edge colour', true, '', '0']],
+      call: (a) => `c.disc(f, ${a.radius}, ${a.segments}, ${a.c1}, ${a.c2})`,
+    },
+    polygon: {
+      label: 'Polygon / star', icon: '⬠', group: 'Shapes',
+      desc: 'A regular polygon outline (step 1) or star polygon (step 2: 5 sides = pentagram, 6 = hexagram).',
+      props: [P('radius', 'Radius', '1.2'), P('sides', 'Sides', '5', 'int'), P('step', 'Step', '2', 'int', '1 = polygon, 2+ = star'),
+        P('rotation', 'Rotation °', '0', 'deg'), P('width', 'Line width', '0.04')],
+      colors: [['Colour']],
+      call: (a) => `c.polygon(f, ${a.radius}, ${a.sides}, ${a.step}, ${a.rotation}, ${a.width}, ${a.c1})`,
+    },
+    rect: {
+      label: 'Panel', icon: '▭', group: 'Shapes',
+      desc: 'A rectangle centred on the layer: pages, windows, cards, light sheets.',
+      props: [P('w', 'Width', '1'), P('h', 'Height', '0.6')],
+      colors: [['Bottom colour'], ['Top colour', true]],
+      defaults: { orient: 'billboard', anchor: 'chest' },
+      call: (a) => `c.rect(f, ${a.w}, ${a.h}, ${a.c1}, ${a.c2})`,
+    },
+    stroke: {
+      label: 'Stroke', icon: '╱', group: 'Shapes',
+      desc: 'A straight line lying in the layer\'s plane, from (x0, y0) to (x1, y1).',
+      props: [P('x0', 'From x', '-1'), P('y0', 'From y', '0'), P('x1', 'To x', '1'), P('y1', 'To y', '0'), P('width', 'Width', '0.05')],
+      colors: [['Start colour'], ['End colour', true]],
+      call: (a) => `c.stroke(f, ${a.x0}, ${a.y0}, ${a.x1}, ${a.y1}, ${a.width}, ${a.c1}, ${a.c2})`,
+    },
+    sparkle: {
+      label: 'Sparkle', icon: '✦', group: 'Shapes',
+      desc: 'A four-pointed glint.',
+      props: [P('size', 'Size', '0.5'), P('rotation', 'Rotation °', '0', 'deg')],
+      colors: [['Colour']],
+      defaults: { orient: 'billboard', anchor: 'chest' },
+      call: (a) => `c.sparkle(f, ${a.size}, ${a.rotation}, ${a.c1})`,
+    },
+    glow: {
+      label: 'Glow', icon: '☀', group: 'Shapes',
+      desc: 'A soft round glow that always faces the camera. Use additive blend for light, ink for shadow.',
+      props: [P('size', 'Radius', '0.8')],
+      colors: [['Colour']],
+      defaults: { anchor: 'chest' },
+      call: (a) => `c.glow(f, 0f, 0f, 0f, ${a.size}, ${a.c1})`,
+      jsCall: (a) => `c.glow(f, 0, 0, 0, ${a.size}, ${a.c1})`,
+    },
+    rune: {
+      label: 'Rune', icon: 'ᚱ', group: 'Glyphs',
+      desc: 'One glyph of a made-up script. Each seed gives a different glyph; the same seed always the same one.',
+      props: [P('size', 'Size', '0.5'), P('rotation', 'Rotation °', '0', 'deg'), P('runeSeed', 'Glyph seed', 'seed', 'seed'),
+        P('width', 'Line width', '0.04')],
+      colors: [['Colour']],
+      defaults: { orient: 'billboard', anchor: 'top', y: '0.5' },
+      call: (a) => `c.rune(f, 0f, 0f, ${a.size}, ${a.rotation}, ${a.runeSeed}, ${a.width}, ${a.c1})`,
+      jsCall: (a) => `c.rune(f, 0, 0, ${a.size}, ${a.rotation}, ${a.runeSeed}, ${a.width}, ${a.c1})`,
+    },
+    runeCircle: {
+      label: 'Rune circle', icon: '⊛', group: 'Glyphs',
+      desc: 'Runes round a circle, standing on it. Animate fill 0 → 1 to write them in.',
+      props: [P('radius', 'Radius', '1.4'), P('count', 'Count', '16', 'int'), P('size', 'Rune size', '0.22'),
+        P('rotation', 'Rotation °', 't * 0.5', 'deg'), P('runeSeed', 'Glyph seed', 'seed', 'seed'), P('width', 'Line width', '0.025'),
+        P('fill', 'Fill', '1', 'expr', '0..1 - how many runes are written')],
+      colors: [['Colour']],
+      call: (a) => `c.runeCircle(f, ${a.radius}, ${a.count}, ${a.size}, ${a.rotation}, ${a.runeSeed}, ${a.width}, ${a.fill}, ${a.c1})`,
+    },
+    runeBand: {
+      label: 'Rune band', icon: '☰', group: 'Glyphs',
+      desc: 'Runes standing round a cylinder at a height, facing outward: a belt of script round a tower or a body.',
+      props: [P('radius', 'Radius', '1.2'), P('bandY', 'Height', '1'), P('count', 'Count', '20', 'int'), P('size', 'Rune size', '0.3'),
+        P('rotation', 'Rotation °', 't', 'deg'), P('runeSeed', 'Glyph seed', 'seed', 'seed'), P('width', 'Line width', '0.03'),
+        P('fill', 'Fill', '1')],
+      colors: [['Colour']],
+      call: (a) => `c.runeBand(f, ${a.radius}, ${a.bandY}, ${a.count}, ${a.size}, ${a.rotation}, ${a.runeSeed}, ${a.width}, ${a.fill}, ${a.c1})`,
+    },
+    diagram: {
+      label: 'Magic circle', icon: '✡', group: 'Glyphs',
+      desc: 'A complete magic circle: double ring, rune band, ticks, an inscribed star. Animate draw 0 → 1 to draw it in.',
+      props: [P('radius', 'Radius', '2'), P('points', 'Star points', '5', 'int', '0 = no star'), P('rotation', 'Rotation °', 't * 0.3', 'deg'),
+        P('runeSeed', 'Glyph seed', 'seed', 'seed'), P('draw', 'Draw', 'smooth(0, 30, t)', 'expr', '0..1 - draws the circle in'),
+        P('width', 'Line width ×', '1')],
+      colors: [['Colour']],
+      call: (a) => `c.diagram(f, ${a.radius}, ${a.points}, ${a.rotation}, ${a.runeSeed}, ${a.draw}, ${a.width}, ${a.c1})`,
+    },
+    eye: {
+      label: 'Eye', icon: '◉', group: 'Glyphs',
+      desc: 'An eye: two lids, iris and pupil. Animate open 0 → 1; look moves the iris sideways.',
+      props: [P('w', 'Width', '1.6'), P('h', 'Height', '0.8'), P('open', 'Open', 'smooth(0, 12, t)', 'expr', '0 closed .. 1 open'),
+        P('look', 'Look', 'sin(t * 0.05) * 0.6', 'expr', '-1 .. 1')],
+      colors: [['Lid colour'], ['Iris colour', true]],
+      defaults: { orient: 'billboard', anchor: 'top', y: '1.2' },
+      call: (a) => `c.eyeMark(f, ${a.w}, ${a.h}, ${a.open}, ${a.look}, ${a.c1}, ${a.c2})`,
+    },
+    brackets: {
+      label: 'Brackets', icon: '⌜', group: 'Glyphs',
+      desc: 'Four corner brackets round a box: targeting, scanning, framing.',
+      props: [P('w', 'Width', '1'), P('h', 'Height', '2'), P('length', 'Corner length', '0.25'), P('lineWidth', 'Line width', '0.03')],
+      colors: [['Colour']],
+      defaults: { orient: 'axis', anchor: 'chest' },
+      call: (a) => `c.brackets(f, ${a.w}, ${a.h}, ${a.length}, ${a.lineWidth}, ${a.c1})`,
+    },
+    line: {
+      label: 'Line (3D)', icon: '│', group: '3D',
+      desc: 'A line between two points that always faces the camera. Repeat it for rays, cracks, spokes.',
+      props: [P('x0', 'From x', '0'), P('y0', 'From y', '0'), P('z0', 'From z', '0'),
+        P('x1', 'To x', '0'), P('y1', 'To y', '2'), P('z1', 'To z', '0'), P('width', 'Width', '0.06')],
+      colors: [['Start colour'], ['End colour', true]],
+      call: (a) => `c.line(f, ${a.x0}, ${a.y0}, ${a.z0}, ${a.x1}, ${a.y1}, ${a.z1}, ${a.width}, ${a.c1}, ${a.c2})`,
+    },
+    path: {
+      label: 'Curve', icon: '∿', group: '3D',
+      desc: 'A curve through points you describe with s (0 at the start, 1 at the end): spirals, waves, threads, trails. ' +
+        'x, y, z, width and the alphas can all use s.',
+      props: [P('samples', 'Samples', '48', 'int', 'how many segments the curve has'),
+        P('px', 'x(s)', 'cos(s * TAU * 2 + t * 0.1) * (1.5 - s)', 'path'), P('py', 'y(s)', 's * 3', 'path'),
+        P('pz', 'z(s)', 'sin(s * TAU * 2 + t * 0.1) * (1.5 - s)', 'path'), P('width', 'Width(s)', '0.08 * (1 - s * 0.7)', 'path')],
+      colors: [['Start colour'], ['End colour', true]],
+      pathAlpha: true,
+      call: null, // emitted by the compiler (it is a loop)
+    },
+    bolt: {
+      label: 'Lightning', icon: 'ϟ', group: '3D',
+      desc: 'A jagged bolt between two points: wide glow under a thin core. Change the seed over time to make it flicker.',
+      props: [P('x0', 'From x', '0'), P('y0', 'From y', '8'), P('z0', 'From z', '0'),
+        P('x1', 'To x', '0'), P('y1', 'To y', '0'), P('z1', 'To z', '0'), P('segments', 'Segments', '14', 'int'),
+        P('jag', 'Jaggedness', '0.6'), P('width', 'Width', '0.07'), P('boltSeed', 'Shape seed', 'seed + floor(t / 2)', 'seed')],
+      colors: [['Core colour'], ['Glow colour', true, '', '0.25']],
+      call: (a) => `c.bolt(f, ${a.x0}, ${a.y0}, ${a.z0}, ${a.x1}, ${a.y1}, ${a.z1}, ${a.segments}, ${a.jag}, ${a.width}, ${a.boltSeed}, ${a.c1}, ${a.c2})`,
+    },
+    curtain: {
+      label: 'Curtain', icon: '▥', group: '3D',
+      desc: 'An upright wall of light round the centre, fading upward, wavering with noise. Domain edges, auras, pillars.',
+      props: [P('radius', 'Radius', '3'), P('height', 'Height', '2.5'), P('segments', 'Segments', '64', 'int'),
+        P('noise', 'Noise', '0.6', 'expr', '0 = even, 1 = strongly broken up'), P('flow', 'Flow', 't * 0.03', 'expr', 'moves the noise; use t')],
+      colors: [['Bottom colour'], ['Top colour', true, '', '0']],
+      call: (a) => `c.curtain(f, ${a.radius}, ${a.height}, ${a.segments}, ${a.noise}, ${a.flow}, ${a.c1}, ${a.c2})`,
+    },
+    dome: {
+      label: 'Dome', icon: '◠', group: '3D',
+      desc: 'A wire dome (or sphere) of meridians and parallels. Animate draw 0 → 1 to raise it from the ground.',
+      props: [P('radius', 'Radius', '5'), P('meridians', 'Meridians', '12', 'int'), P('parallels', 'Parallels', '4', 'int'),
+        P('draw', 'Draw', 'smooth(0, 30, t)'), P('width', 'Line width', '0.05'), P('rotation', 'Rotation °', 't * 0.2', 'deg'),
+        P('sphere', 'Full sphere', false, 'bool')],
+      colors: [['Colour']],
+      call: (a) => `c.dome(f, ${a.radius}, ${a.meridians}, ${a.parallels}, ${a.draw}, ${a.width}, ${a.rotation}, ${a.sphere}, ${a.c1})`,
+    },
+    prism: {
+      label: 'Prism / tower', icon: '⬡', group: '3D',
+      desc: 'A tapering polygonal tube: pillars, towers, spires, cages. Faces fade bottom → top; edges are optional lines.',
+      props: [P('sides', 'Sides', '8', 'int'), P('radius', 'Bottom radius', '1'), P('radius2', 'Top radius', '0.8'),
+        P('height', 'Height', '6'), P('rotation', 'Rotation °', '0', 'deg'), P('edgeWidth', 'Edge width', '0.06', 'expr', '0 = no edges')],
+      colors: [['Faces (bottom)'], ['Faces (top)', true, '', '0.1'], ['Edge colour', true]],
+      call: (a) => `c.prism(f, ${a.sides}, ${a.radius}, ${a.radius2}, ${a.height}, ${a.rotation}, ${a.c1}, ${a.c2}, ${a.edgeWidth}, ${a.c3})`,
+    },
+    motes: {
+      label: 'Motes', icon: '⁘', group: 'Particles',
+      desc: 'Points of light drifting up (or down, with negative speed) inside a cylinder.',
+      props: [P('count', 'Count', '30', 'int'), P('radius', 'Radius', '2'), P('height', 'Height', '3'),
+        P('speed', 'Speed', '0.02', 'expr', 'cycles per tick; negative sinks'), P('size', 'Size', '0.08'), P('moteSeed', 'Seed', 'seed', 'seed')],
+      colors: [['Colour']],
+      call: (a) => `c.motes(f, ${a.count}, ${a.radius}, ${a.height}, ${a.speed}, ${a.size}, ${a.moteSeed}, ${a.c1})`,
+    },
+    rays: {
+      label: 'Rays / starburst', icon: '✺', group: 'Shapes',
+      desc: 'Spokes of light from an inner to an outer radius: sun bursts, impact flashes, halos. Jitter makes them ragged.',
+      props: [P('count', 'Count', '16', 'int'), P('r0', 'Inner radius', '0.3'), P('r1', 'Outer radius', '2'),
+        P('width', 'Width', '0.08'), P('taper', 'Taper', '1', 'expr', '0 = even width, 1 = sharp points'),
+        P('jitter', 'Jitter', '0.4', 'expr', '0 = even, 1 = ragged lengths and spacing'), P('rotation', 'Rotation °', 't * 0.5', 'deg'),
+        P('raySeed', 'Seed', 'seed', 'seed')],
+      colors: [['Root colour'], ['Tip colour', true, '', '0']],
+      call: (a) => `c.rays(f, ${a.count}, ${a.r0}, ${a.r1}, ${a.width}, ${a.taper}, ${a.jitter}, ${a.rotation}, ${a.raySeed}, ${a.c1}, ${a.c2})`,
+    },
+    spiral: {
+      label: 'Spiral', icon: '꩜', group: 'Shapes',
+      desc: 'A flat spiral from an inner to an outer radius: vortices, portals, hypnotic marks.',
+      props: [P('turns', 'Turns', '3'), P('r0', 'Inner radius', '0.1'), P('r1', 'Outer radius', '2'), P('width', 'Width', '0.05'),
+        P('segments', 'Segments', '96', 'int'), P('rotation', 'Rotation °', 't * 2', 'deg')],
+      colors: [['Inner colour'], ['Outer colour', true, '', '0']],
+      call: (a) => `c.spiral(f, ${a.turns}, ${a.r0}, ${a.r1}, ${a.width}, ${a.segments}, ${a.rotation}, ${a.c1}, ${a.c2})`,
+    },
+    waveRing: {
+      label: 'Wave ring', icon: '〰', group: 'Shapes',
+      desc: 'A ring whose edge ripples in and out: shockwaves, sound, unstable barriers. Whole numbers of waves close it.',
+      props: [P('radius', 'Radius', '1.5 + t * 0.05'), P('amp', 'Wave height', '0.15'), P('waves', 'Waves', '8'),
+        P('phase', 'Phase °', 't * 10', 'deg', 'animate it to make the waves travel'), P('width', 'Width', '0.05'),
+        P('segments', 'Segments', '128', 'int')],
+      colors: [['Trough colour'], ['Crest colour', true]],
+      call: (a) => `c.waveRing(f, ${a.radius}, ${a.amp}, ${a.waves}, ${a.phase}, ${a.width}, ${a.segments}, ${a.c1}, ${a.c2})`,
+    },
+    grid: {
+      label: 'Grid', icon: '#', group: 'Shapes',
+      desc: 'A lattice of cells that fades out toward its edge: scans, wards, holograms, floor plans.',
+      props: [P('w', 'Width', '4'), P('h', 'Height', '4'), P('cellsX', 'Cells across', '8', 'int'), P('cellsY', 'Cells down', '8', 'int'),
+        P('lineWidth', 'Line width', '0.02'), P('fadeEdge', 'Edge fade', '0.6', 'expr', '0 = hard edge, 1 = fades from the middle')],
+      colors: [['Colour']],
+      call: (a) => `c.grid(f, ${a.w}, ${a.h}, ${a.cellsX}, ${a.cellsY}, ${a.lineWidth}, ${a.fadeEdge}, ${a.c1})`,
+    },
+    crescent: {
+      label: 'Crescent / slash', icon: '☾', group: 'Shapes',
+      desc: 'A blade-shaped arc, thick in the middle and sharp at both tips: sword slashes, claw marks, moons.',
+      props: [P('radius', 'Radius', '1.8'), P('thick', 'Thickness', '0.45'), P('start', 'Arc start °', '30', 'deg'),
+        P('sweep', 'Sweep °', '120 * easeOut(linear(0, 5, t))', 'deg'), P('segments', 'Segments', '48', 'int'),
+        P('soft', 'Softness', '0.7', 'expr', 'feathers the inner edge')],
+      colors: [['Start colour'], ['End colour', true]],
+      defaults: { anchor: 'chest', orient: 'facing', tilt: '-90' },
+      call: (a) => `c.crescent(f, ${a.radius}, ${a.thick}, ${a.start}, ${a.sweep}, ${a.segments}, ${a.soft}, ${a.c1}, ${a.c2})`,
+    },
+    star: {
+      label: 'Star (filled)', icon: '★', group: 'Shapes',
+      desc: 'A filled star: tips at the outer radius, notches at the inner one. Flares, holy marks, glints.',
+      props: [P('points', 'Points', '5', 'int'), P('r0', 'Inner radius', '0.4'), P('r1', 'Outer radius', '1.2'),
+        P('rotation', 'Rotation °', '90', 'deg')],
+      colors: [['Centre colour'], ['Tip colour', true, '', '0.2']],
+      call: (a) => `c.star(f, ${a.points}, ${a.r0}, ${a.r1}, ${a.rotation}, ${a.c1}, ${a.c2})`,
+    },
+    cracks: {
+      label: 'Cracks', icon: '⌇', group: 'Shapes',
+      desc: 'Jagged cracks spreading from the centre, with forks. Animate grow 0 → 1; ink on the ground for broken earth.',
+      props: [P('count', 'Arms', '7', 'int'), P('length', 'Length', '3'), P('branches', 'Forks per arm', '2', 'int'),
+        P('jag', 'Jaggedness', '0.8'), P('crackSeed', 'Seed', 'seed', 'seed'), P('width', 'Width', '0.08'),
+        P('grow', 'Grow', 'easeOut(linear(0, 12, t))', 'expr', '0..1 - how far the cracks have run')],
+      colors: [['Colour']],
+      defaults: { y: '0.02', blend: 'blend', color: 'ink', alpha: 'fade(0, 20) * 0.85' },
+      call: (a) => `c.cracks(f, ${a.count}, ${a.length}, ${a.branches}, ${a.jag}, ${a.crackSeed}, ${a.width}, ${a.grow}, ${a.c1})`,
+    },
+    orb: {
+      label: 'Orb', icon: '◍', group: '3D',
+      desc: 'A sphere that always faces the camera: dim core, bright rim (a bubble, a shield, a planet, an eye of power).',
+      props: [P('size', 'Radius', '0.8')],
+      colors: [['Core colour'], ['Rim colour', true]],
+      defaults: { anchor: 'chest', alpha: 'fade(5, 10) * 0.3', alpha2: 'fade(5, 10)' },
+      call: (a) => `c.orb(f, 0f, 0f, 0f, ${a.size}, ${a.c1}, ${a.c2})`,
+      jsCall: (a) => `c.orb(f, 0, 0, 0, ${a.size}, ${a.c1}, ${a.c2})`,
+    },
+    tube: {
+      label: 'Tube / cone', icon: '⏃', group: '3D',
+      desc: 'A solid round tube or cone between two points: beams of matter, horns, spikes, funnels.',
+      props: [P('x0', 'From x', '0'), P('y0', 'From y', '0'), P('z0', 'From z', '0'),
+        P('x1', 'To x', '0'), P('y1', 'To y', '3'), P('z1', 'To z', '0'),
+        P('r0', 'Start radius', '0.5'), P('r1', 'End radius', '0.05'), P('sides', 'Sides', '12', 'int'), P('rotation', 'Rotation °', '0', 'deg')],
+      colors: [['Start colour'], ['End colour', true, '', '0']],
+      call: (a) => `c.tube(f, ${a.x0}, ${a.y0}, ${a.z0}, ${a.x1}, ${a.y1}, ${a.z1}, ${a.r0}, ${a.r1}, ${a.sides}, ${a.rotation}, ${a.c1}, ${a.c2})`,
+    },
+    helix: {
+      label: 'Helix', icon: '➰', group: '3D',
+      desc: 'A spiral climbing upward round the centre: wrapping energy, rising winds, DNA, coils. Repeat it with rotation i * 360 / n.',
+      props: [P('r0', 'Bottom radius', '1'), P('r1', 'Top radius', '0.6'), P('height', 'Height', '3'), P('turns', 'Turns', '3'),
+        P('width', 'Width', '0.05'), P('segments', 'Segments', '96', 'int'), P('rotation', 'Rotation °', 't * 4', 'deg')],
+      colors: [['Bottom colour'], ['Top colour', true, '', '0']],
+      call: (a) => `c.helix(f, ${a.r0}, ${a.r1}, ${a.height}, ${a.turns}, ${a.width}, ${a.segments}, ${a.rotation}, ${a.c1}, ${a.c2})`,
+    },
+    shards: {
+      label: 'Crystal shards', icon: '◆', group: '3D',
+      desc: 'Shaded four-sided spikes jutting from the centre: ice, crystal, bone, obsidian. Grow them with the length.',
+      props: [P('count', 'Count', '12', 'int'), P('radius', 'Start radius', '0.2'), P('length', 'Length', '1.6 * easeOutBack(linear(0, 8, t))'),
+        P('width', 'Thickness', '0.35'), P('spread', 'Spread °', '100', 'deg', 'how far from straight up; 360 = every way'),
+        P('rotation', 'Rotation °', '0', 'deg'), P('shardSeed', 'Seed', 'seed', 'seed')],
+      colors: [['Root colour'], ['Tip colour', true]],
+      defaults: { blend: 'blend', alpha: 'fade(3, 10) * 0.85' },
+      call: (a) => `c.shards(f, ${a.count}, ${a.radius}, ${a.length}, ${a.width}, ${a.spread}, ${a.rotation}, ${a.shardSeed}, ${a.c1}, ${a.c2})`,
+    },
+    sparks: {
+      label: 'Sparks', icon: '✳', group: 'Particles',
+      desc: 'A burst of streaking sparks with speed, drag and gravity. Age is the time since the burst: mod(t, 20) repeats it.',
+      props: [P('count', 'Count', '40', 'int'), P('age', 'Age', 't', 'expr', 'ticks since the burst: t, or mod(t, 20) to repeat'),
+        P('speed', 'Speed', '0.35', 'expr', 'blocks per tick'), P('spread', 'Spread °', '140', 'deg', 'round the up axis; 360 = every way'),
+        P('gravity', 'Gravity', '0.02'), P('drag', 'Drag', '0.08'), P('life', 'Life (ticks)', '20'),
+        P('length', 'Streak (ticks)', '2'), P('width', 'Width', '0.04'), P('sparkSeed', 'Seed', 'seed', 'seed')],
+      colors: [['Head colour'], ['Tail colour', true, '', '0']],
+      defaults: { anchor: 'chest', alpha: '1' },
+      call: (a) => `c.sparks(f, ${a.count}, ${a.age}, ${a.speed}, ${a.spread}, ${a.gravity}, ${a.drag}, ${a.life}, ${a.length}, ${a.width}, ${a.sparkSeed}, ${a.c1}, ${a.c2})`,
+    },
+    smoke: {
+      label: 'Smoke / mist', icon: '☁', group: 'Particles',
+      desc: 'Soft puffs rising, growing and drifting. Ink (blend) for smoke, light (add) for mist, steam or spirit glow.',
+      props: [P('count', 'Count', '16', 'int'), P('radius', 'Radius', '1'), P('rise', 'Rise', '2'), P('life', 'Life (ticks)', '40'),
+        P('grow', 'Growth', '1.5'), P('drift', 'Drift', '0.4'), P('size', 'Size', '0.7'), P('smokeSeed', 'Seed', 'seed', 'seed')],
+      colors: [['Colour']],
+      defaults: { blend: 'blend', color: 'ink', alpha: 'fade(10, 15) * 0.5' },
+      call: (a) => `c.smoke(f, ${a.count}, ${a.radius}, ${a.rise}, ${a.life}, ${a.grow}, ${a.drift}, ${a.size}, ${a.smokeSeed}, ${a.c1})`,
+    },
+  };
+
+  const GROUPS = ['Shapes', 'Glyphs', '3D', 'Particles'];
+
+  /** Expression snippets offered next to fields, by field kind. */
+  const PRESETS = {
+    any: [
+      ['Grow in (0 → 1 over 20 ticks)', 'easeOut(linear(0, 20, t))'],
+      ['Over the whole effect (0 → 1)', 'life'],
+      ['Pulse', '0.75 + 0.25 * sin(t * 0.3)'],
+      ['Keyframes', 'keys(t, 0,0, 10,1, 30,1, 40,0)'],
+      ['Random per copy', 'hash(seed + i)'],
+      ['Spread over copies (0 → 1)', 'i / n'],
+      ['Shrink out at the end', '1 - smooth(T - 10, T, t)'],
+    ],
+    alpha: [
+      ['Fade in 5, out 10', 'fade(5, 10)'],
+      ['Flash (bright, then fade)', '1 - smooth(0, 12, t)'],
+      ['Flicker', '0.6 + 0.4 * noise(t * 0.4 + i)'],
+      ['Pulse', 'fade(5, 10) * (0.7 + 0.3 * sin(t * 0.3))'],
+    ],
+    deg: [
+      ['Spin slowly', 't * 0.5'],
+      ['Spin fast', 't * 4'],
+      ['Spin the other way', '-t * 1'],
+      ['Around the circle by copy', 'i * 360 / n'],
+      ['Random angle per copy', 'hash(seed + i) * 360'],
+    ],
+    int: [['Fixed', '16'], ['Grows over time', '1 + floor(linear(0, 20, t) * 15)']],
+    seed: [['Effect seed', 'seed'], ['Different per copy', 'seed + i * 13'], ['Re-roll every 2 ticks', 'seed + floor(t / 2)']],
+    path: [
+      ['Spiral', 'cos(s * TAU * 3 + t * 0.1) * (1 - s) * 2'],
+      ['Wave', 'sin(s * TAU * 2 + t * 0.2) * 0.3'],
+      ['Straight up', 's * 4'],
+      ['Taper', '0.08 * (1 - s)'],
+    ],
+  };
+
+  let nextId = 1;
+  const uid = () => `L${Date.now().toString(36)}${(nextId++).toString(36)}`;
+
+  function newLayer(type, overrides) {
+    const def = TYPES[type];
+    const layer = {
+      id: uid(), name: def.label, type, enabled: true, blend: 'add', visible: '1', repeat: '1', note: '',
+      anchor: 'origin', facing: false, x: '0', y: '0', z: '0', orient: 'ground',
+      turn: '0', tilt: '0', roll: '0', spin: '0', scale: '1',
+      color: 'main', alpha: 'fade(5, 10)', color2: '', alpha2: '', color3: '', alpha3: '',
+      // colour blending: colour N mixes toward colorNTo by colorNK (0..1)
+      colorTo: '', colorK: '0.5', color2To: '', color2K: '0.5', color3To: '', color3K: '0.5',
+      // timing (effect ticks): when the layer shows, its fades and its own clock
+      tStart: '0', tLength: '', tIn: '0', tOut: '0', tSpeed: '1',
+      // style
+      opacity: '1', haloW: '0', haloA: '0.35', wobAmp: '0', wobScale: '2', wobSpeed: '0.1',
+      dashOn: '0', dashOff: '0.15', dashShift: '0', mirror: false, xray: false,
+      // orbit: moves the layer round the anchor on a horizontal circle
+      orbitR: '0', orbitA: '0',
+    };
+    def.props.forEach((p) => { layer[p.key] = p.def; });
+    (def.colors || []).forEach((slot, i) => {
+      if (i > 0 && slot[2] !== undefined) layer['color' + (i + 1)] = slot[2];
+      if (i > 0 && slot[3] !== undefined) layer['alpha' + (i + 1)] = slot[3];
+    });
+    Object.assign(layer, def.defaults || {}, overrides || {});
+    return layer;
+  }
+
+  function newEffect() {
+    return {
+      format: 'vfx-studio', version: 2,
+      name: 'NewEffect', pkg: 'de.jakob.lotm.rendering.vfxkit.effects', description: '',
+      duration: 60, infinite: false, follow: true, hideFirstPerson: false, directional: false,
+      idConst: '', idNumber: 200,
+      palette: [
+        { name: 'main', hex: '#8cadff' },
+        { name: 'core', hex: '#ffffff' },
+        { name: 'ink', hex: '#0b0d1a' },
+      ],
+      params: [],
+      vars: [],
+      layers: [],
+      // whole-effect size and opacity (expressions)
+      gSize: '1', gOpacity: '1',
+      // events: sounds at ticks, camera shake and a screen tint for viewers nearby
+      sounds: [],
+      shakeAmt: '0', shakeRadius: '24',
+      flashColor: 'core', flashAlpha: '0', flashRadius: '24',
+      // cutscene: a camera path and who watches it (off = a plain effect)
+      cutscene: newCutscene(),
+    };
+  }
+
+  const AUDIENCES = [
+    ['subject', 'Only the player it is played on'],
+    ['radius', 'Every player within a radius'],
+    ['dimension', 'Every player in the dimension'],
+  ];
+
+  function newCutscene() {
+    return {
+      enabled: false, id: '',
+      audience: 'subject', radius: 64,
+      skippable: true, invulnerable: true,
+      hideHud: true, bars: true, fadeIn: 10, fadeOut: 10,
+      turnWithYaw: true, lookAt: false, smooth: true,
+      keys: [], captions: [],
+    };
+  }
+
+  function newCaption(t) {
+    return { t: Math.round(t || 0), len: 60, text: 'Caption text' };
+  }
+
+  /** The cutscene's file name: its id, or the effect name in snake_case. */
+  function cutsceneId(e) {
+    const own = String((e.cutscene && e.cutscene.id) || '').trim();
+    if (own) return own;
+    const base = String(e.name || 'cutscene').replace(/[^A-Za-z0-9_]/g, '').replace(/(Effect|Cutscene)$/, '') || 'cutscene';
+    return base.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+  }
+
+  function newSound() {
+    return { id: 'minecraft:block.beacon.activate', tick: '0', volume: '1', pitch: '1', every: '0' };
+  }
+
+  /** Fills in missing fields (older files, hand-written JSON). */
+  function normalize(effect) {
+    const base = newEffect();
+    const e = Object.assign(base, effect || {});
+    e.palette = (e.palette || []).map((c) => ({ name: String(c.name), hex: String(c.hex || '#ffffff') }));
+    e.params = (e.params || []).map((p) => ({ name: String(p.name), def: String(p.def ?? '0'), preview: String(p.preview ?? p.def ?? '0'), note: String(p.note || '') }));
+    e.vars = (e.vars || []).map((v) => ({ name: String(v.name), expr: String(v.expr ?? '0') }));
+    e.sounds = (e.sounds || []).map((x) => Object.assign(newSound(), x, {
+      id: String(x.id || ''), tick: String(x.tick ?? '0'), volume: String(x.volume ?? '1'),
+      pitch: String(x.pitch ?? '1'), every: String(x.every ?? '0'),
+    }));
+    ['gSize', 'gOpacity', 'shakeAmt', 'shakeRadius', 'flashAlpha', 'flashRadius', 'flashColor'].forEach((k) => { e[k] = String(e[k]); });
+    e.layers = (e.layers || []).filter((l) => TYPES[l.type]).map((l) => {
+      const src = Object.assign({}, l);
+      // version 1 runeBand used "y" for both its height and the layer's placement
+      if (src.type === 'runeBand' && src.bandY === undefined && src.y !== undefined) src.bandY = src.y;
+      const fresh = newLayer(l.type);
+      const out = Object.assign(fresh, src);
+      if (!out.id) out.id = uid();
+      return out;
+    });
+    const cs = Object.assign(newCutscene(), e.cutscene || {});
+    cs.enabled = !!cs.enabled;
+    cs.id = String(cs.id || '');
+    cs.audience = AUDIENCES.some((a) => a[0] === cs.audience) ? cs.audience : 'subject';
+    ['radius', 'fadeIn', 'fadeOut'].forEach((k) => { cs[k] = Number(cs[k]); if (!Number.isFinite(cs[k])) cs[k] = newCutscene()[k]; });
+    ['skippable', 'invulnerable', 'hideHud', 'bars', 'turnWithYaw', 'lookAt', 'smooth'].forEach((k) => { cs[k] = !!cs[k]; });
+    cs.keys = (cs.keys || []).map((k) => {
+      const o = VFX.camera ? VFX.camera.newKey(0) : {};
+      Object.keys(o).forEach((f) => { if (f !== 'ease' && k[f] !== undefined) o[f] = Number(k[f]) || 0; });
+      if (k.fov !== undefined) o.fov = Number(k.fov) || 70;
+      o.ease = String(k.ease || 'linear');
+      return o;
+    });
+    cs.captions = (cs.captions || []).map((c) => ({ t: Number(c.t) || 0, len: Number(c.len ?? 60) || 0, text: String(c.text ?? '') }));
+    e.cutscene = cs;
+    e.duration = Math.max(1, Math.round(Number(e.duration) || 60));
+    e.idNumber = Math.max(0, Math.round(Number(e.idNumber) || 0));
+    return e;
+  }
+
+  function className(e) {
+    let n = String(e.name || 'Effect').replace(/[^A-Za-z0-9_]/g, '');
+    if (!/^[A-Za-z]/.test(n)) n = 'Fx' + n;
+    if (!/Effect$/.test(n)) n += 'Effect';
+    return n.charAt(0).toUpperCase() + n.slice(1);
+  }
+
+  function constName(e) {
+    if (e.idConst && /^[A-Z][A-Z0-9_]*$/.test(e.idConst)) return e.idConst;
+    return className(e).replace(/Effect$/, '').replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase() || 'MY_EFFECT';
+  }
+
+  VFX.model = {
+    ANCHORS, ORIENTS, ANCHOR_JAVA, ORIENT_JAVA, TYPES, GROUPS, PRESETS,
+    uid, newLayer, newEffect, newSound, normalize, className, constName,
+    AUDIENCES, newCutscene, newCaption, cutsceneId,
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
