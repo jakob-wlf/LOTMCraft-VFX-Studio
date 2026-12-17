@@ -17,7 +17,7 @@ const path = require('path');
 const vm = require('vm');
 
 const here = __dirname;
-for (const f of ['vfxmath', 'canvas', 'expr', 'camera', 'model', 'compiler', 'templates']) {
+for (const f of ['vfxmath', 'canvas', 'models', 'expr', 'camera', 'model', 'compiler', 'templates']) {
   vm.runInThisContext(fs.readFileSync(path.join(here, 'js', f + '.js'), 'utf8'), { filename: f + '.js' });
 }
 const VFX = globalThis.VFX;

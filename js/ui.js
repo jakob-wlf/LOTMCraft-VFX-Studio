@@ -309,8 +309,12 @@
     if (!names.has(base)) return base;
     for (let k = 2; ; k++) if (!names.has(`${base} ${k}`)) return `${base} ${k}`;
   }
-  function addLayer(type) {
-    const l = M.newLayer(type);
+  function addLayer(type, overrides) {
+    const l = M.newLayer(type, overrides);
+    // a model layer starts on the newest model
+    M.TYPES[type].props.forEach((p) => {
+      if (p.kind === 'model' && !l[p.key] && S.effect.models.length) l[p.key] = S.effect.models[S.effect.models.length - 1].name;
+    });
     const pal = S.effect.palette;
     if (!pal.some((p) => p.name === l.color)) l.color = pal[0] ? pal[0].name : '#ffffff';
     ['color2', 'color3', 'colorTo', 'color2To', 'color3To'].forEach((k) => { if (l[k] && !pal.some((p) => p.name === l[k])) l[k] = ''; });
@@ -589,6 +593,107 @@
       help ? el('div', { class: 'help', text: help }) : null);
   }
 
+  /** Picks one of the effect's models (Effect tab → Models). */
+  function modelField(label, obj, key, ek) {
+    const names = S.effect.models.map((m) => m.name);
+    const opts = [['', names.length ? '- choose -' : '- load an OBJ in the Effect tab -']].concat(names.map((n) => [n, n]));
+    if (obj[key] && !names.includes(obj[key])) opts.push([obj[key], obj[key] + ' (missing)']);
+    const sel = el('select', { 'data-ek': ek }, opts.map(([v, t]) => el('option', { value: v, text: t })));
+    sel.value = obj[key] || '';
+    sel.addEventListener('change', () => { obj[key] = sel.value; changed(); });
+    const go = el('button', { class: 'small', text: 'Models…', title: 'Load OBJ files and textures (Effect tab)', onclick: () => { S.tab = 'effect'; S.folds.models = true; renderAll(); } });
+    return el('div', { class: 'field' }, el('label', { text: label }), el('div', { class: 'ctl' }, sel, go),
+      el('div', { class: 'err', 'data-for': ek, hidden: true }));
+  }
+
+  // ---- OBJ models: the effect names them, VFX.modelStore keeps their data ----
+  const MS = VFX.modelStore;
+  function pickFile(accept, cb) {
+    const inp = el('input', { type: 'file', accept });
+    inp.addEventListener('change', () => { if (inp.files && inp.files[0]) cb(inp.files[0]); });
+    inp.click();
+  }
+  function readFile(file, asUrl, cb) {
+    const r = new FileReader();
+    r.onload = () => cb(String(r.result));
+    r.onerror = () => toast(`Could not read ${file.name}`);
+    if (asUrl) r.readAsDataURL(file); else r.readAsText(file);
+  }
+  /** Reads an OBJ into the effect's models: as a new model, or as the data of [into]. */
+  function loadObj(file, into) {
+    readFile(file, false, (text) => {
+      const mesh = VFX.parseObj(text);
+      if (!mesh.tris) { toast(`${file.name}: no faces found - is it an OBJ file?`); return; }
+      const e = S.effect;
+      if (into) {
+        into.obj = MS.put(text);
+      } else {
+        const base = M.modelName(file.name);
+        let name = base;
+        for (let k = 2; e.models.some((m) => m.name === name); k++) name = `${base}_${k}`;
+        e.models.push({ name, obj: MS.put(text), tex: '' });
+      }
+      S.folds.models = true;
+      changed();
+      toast(`${into ? into.name : e.models[e.models.length - 1].name}: ${mesh.tris} triangles, ${mesh.edges} edges`);
+    });
+  }
+  /** Reads an image as [m]'s texture (PNG; other formats are converted, since the mod loads PNG). */
+  function loadTexture(file, m) {
+    readFile(file, true, (url) => {
+      const done = (png) => { m.tex = MS.put(png); changed(); toast(`${m.name}: texture loaded`); };
+      if (url.startsWith('data:image/png')) { done(url); return; }
+      const img = new Image();
+      img.onload = () => {
+        const cv = document.createElement('canvas');
+        cv.width = img.width; cv.height = img.height;
+        cv.getContext('2d').drawImage(img, 0, 0);
+        done(cv.toDataURL('image/png'));
+      };
+      img.onerror = () => toast(`${file.name} is not an image`);
+      img.src = url;
+    });
+  }
+  function renameModel(m, raw) {
+    const name = M.modelName(raw);
+    if (name === m.name) return;
+    if (S.effect.models.some((x) => x !== m && x.name === name)) { toast(`There is already a model called ${name}`); renderAll(); return; }
+    S.effect.layers.forEach((l) => {
+      M.TYPES[l.type].props.forEach((p) => { if (p.kind === 'model' && l[p.key] === m.name) l[p.key] = name; });
+    });
+    m.name = name;
+    changed();
+  }
+  function modelsSection(e) {
+    const list = el('div', { class: 'rowlist' });
+    e.models.forEach((m, idx) => {
+      const mesh = MS.mesh(m.obj), texUrl = MS.get(m.tex);
+      const name = el('input', { value: m.name, spellcheck: 'false', class: 'mono', title: 'Its file name in the mod: vfx_models/<name>.obj' });
+      name.addEventListener('change', () => renameModel(m, name.value));
+      const info = mesh
+        ? el('span', { class: 'dim', text: `${mesh.tris} tris · ${mesh.edges} edges` })
+        : el('span', { class: 'warn', text: 'OBJ data missing' });
+      const thumb = texUrl
+        ? el('img', { src: texUrl, class: 'mthumb', title: 'Its texture' })
+        : el('span', { class: 'dim', text: m.tex ? 'texture missing' : 'no texture' });
+      list.append(el('div', { class: 'item mdl', 'data-model': idx },
+        el('div', { class: 'mdl-row' }, name,
+          el('button', { class: 'lbtn', text: '✕', title: 'Remove model (layers that use it then show an error)', onclick: () => { e.models.splice(idx, 1); changed(); } })),
+        el('div', { class: 'mdl-row' }, info, thumb),
+        el('div', { class: 'mdl-row' },
+          el('button', { class: 'small', text: mesh ? 'Replace OBJ…' : 'Load OBJ…', onclick: () => pickFile('.obj', (f) => loadObj(f, m)) }),
+          el('button', { class: 'small', text: 'Texture…', title: 'A PNG; UVs come from the OBJ', onclick: () => pickFile('image/*', (f) => loadTexture(f, m)) }),
+          m.tex ? el('button', { class: 'small', text: 'No texture', onclick: () => { m.tex = ''; changed(); } }) : null,
+          el('button', { class: 'small', text: '+ Wireframe', title: 'Add a wireframe layer of it', onclick: () => addLayer('modelWire', { model: m.name }) }),
+          el('button', { class: 'small', text: '+ Solid', title: 'Add a solid layer of it', onclick: () => addLayer('modelSolid', { model: m.name }) }))));
+    });
+    return foldSection('models', [el('span', { text: 'Models' }), el('button', {
+      class: 'small', text: '+ OBJ', title: 'Load a Wavefront .obj model',
+      onclick: (ev) => { ev.stopPropagation(); pickFile('.obj', (f) => loadObj(f, null)); },
+    })], e.models.length > 0, el('div', { class: 'desc', text: 'OBJ models for the Model layers (wireframe or solid). Only the geometry is read; give it a PNG texture here. ' +
+      'The model is fitted to 1 block on its largest side, standing on the ground - the layer\'s Size scales it. Export adds the files to copy into the mod.' }), list);
+  }
+
   function resolveHex(value) {
     const v = String(value || '').trim();
     if (/^#?[0-9a-fA-F]{6}$/.test(v)) return v.replace('#', '').toLowerCase();
@@ -690,9 +795,12 @@
       exprField({ label: 'Visible when', obj: l, key: 'visible', ek: ek('visible'), kind: 'visible', help: 'Drawn while this is not 0, e.g. t > 10.' }),
       textField('Note', l, 'note', { help: 'Optional. Goes into the Java as a comment.' })));
 
-    box.append(section('Shape', ...def.props.map((p) => (p.kind === 'bool'
-      ? boolField(p.label, l, p.key, p.help)
-      : exprField({ label: p.label, obj: l, key: p.key, ek: ek(p.key), kind: p.kind, help: p.help })))));
+    box.append(section('Shape', ...def.props.map((p) => {
+      if (p.kind === 'bool') return boolField(p.label, l, p.key, p.help);
+      if (p.kind === 'choice') return selectField(p.label, l, p.key, p.options, p.help);
+      if (p.kind === 'model') return modelField(p.label, l, p.key, ek(p.key));
+      return exprField({ label: p.label, obj: l, key: p.key, ek: ek(p.key), kind: p.kind, help: p.help });
+    })));
 
     box.append(section('Colour', ...(def.colors || []).map((slot, si) => colorField(l, si, slot))));
 
@@ -809,6 +917,8 @@
       el('div', { class: 'desc', text: 'Scale and fade everything at once - handy with a param: size = radius / 3.' }),
       exprField({ label: 'Size', obj: e, key: 'gSize', ek: eek('gSize'), help: 'Multiplies every layer\'s offsets and size.' }),
       exprField({ label: 'Opacity', obj: e, key: 'gOpacity', ek: eek('gOpacity'), kind: 'alpha', help: 'Multiplies every layer\'s alpha.' })));
+
+    box.append(modelsSection(e));
 
     // sounds
     const sounds = el('div', { class: 'rowlist' });
@@ -1404,6 +1514,12 @@
       const q = pose(Math.max(0, t - age)).pos;
       return [q[0] - p.pos[0], q[1] - p.pos[1], q[2] - p.pos[2]];
     } : null;
+    // model layers' meshes, by name (the texture only counts if its data is here)
+    c.models = {};
+    e.models.forEach((m) => {
+      const mesh = MS.mesh(m.obj);
+      if (mesh) c.models[m.name] = Object.assign({}, mesh, { textured: MS.has(m.tex) });
+    });
     const eye = vp ? vp.eye() : [0, 2, 8];
     c.camera(F(eye[0] - o[0]), F(eye[1] - o[1]), F(eye[2] - o[2]));
     return o;
@@ -1427,6 +1543,11 @@
         S.prev.draw(c);
       });
       c.firstPass = false;
+      (S.prev.texPasses || []).forEach((tp) => {
+        const add = tp.endsWith('+');
+        c.texPass(add ? tp.slice(0, -1) : tp, add);
+        S.prev.draw(c);
+      });
       return null;
     } catch (ex) {
       c.resetBuffers();
@@ -1820,6 +1941,18 @@
     try { document.execCommand('copy'); done(); } catch (e) { toast('Copy failed - select the text and press Ctrl+C'); }
     ta.remove();
   }
+  function downloadUrl(name, url) {
+    const a = el('a', { href: url, download: name });
+    document.body.append(a);
+    a.click();
+    setTimeout(() => a.remove(), 1000);
+  }
+  /** The effect as a .vfx.json file, with its models' data. */
+  function fileJson(effect) {
+    const data = MS.bundle(effect);
+    const out = Object.keys(data).length ? Object.assign({}, effect, { modelData: data }) : effect;
+    return JSON.stringify(out, null, 2) + '\n';
+  }
   function download(name, text, type) {
     const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: type || 'text/plain' })), download: name });
     document.body.append(a);
@@ -1918,7 +2051,7 @@
               if (libStore(l2)) render();
             } }),
             el('button', { class: 'small', text: '⤓', title: 'Download as .vfx.json', onclick: () => {
-              try { download(`${item.name.replace(/[^A-Za-z0-9_-]+/g, '_') || 'effect'}.vfx.json`, JSON.stringify(JSON.parse(item.json), null, 2) + '\n', 'application/json'); } catch (e) { toast('Unreadable entry'); }
+              try { download(`${item.name.replace(/[^A-Za-z0-9_-]+/g, '_') || 'effect'}.vfx.json`, fileJson(JSON.parse(item.json)), 'application/json'); } catch (e) { toast('Unreadable entry'); }
             } }),
             el('button', { class: 'small', text: '✕', title: 'Delete from the library', onclick: () => {
               if (!window.confirm(`Delete "${item.name}" from the library? This cannot be undone.`)) return;
@@ -1935,7 +2068,7 @@
   function save() {
     commitNow();
     const name = (M.className(S.effect).replace(/Effect$/, '') || 'effect') + '.vfx.json';
-    download(name, JSON.stringify(S.effect, null, 2) + '\n', 'application/json');
+    download(name, fileJson(S.effect), 'application/json');
     toast(`Saved ${name}`);
   }
 
@@ -2004,10 +2137,35 @@
       [copyBtn(comp.java), ' ', el('button', { class: 'small primary', text: `Download ${sn.file}`, onclick: () => download(sn.file, comp.java, 'text/x-java') })]));
     body.append(step(2, ['Give it an id in ', el('code', { text: 'EffectIds.java' }), ' (any unused number - set it in the Effect tab)'], sn.ids, [copyBtn(sn.ids)]));
     body.append(step(3, ['Register it in ', el('code', { text: 'EffectRegistry.java' })], sn.reg, [copyBtn(sn.reg)]));
-    body.append(step(4, ['Try it in game (needs op; restart the client first so it has the new class)'], sn.test, [copyBtn(sn.test)]));
-    body.append(step(5, ['Play it from the ability (server side)'], sn.trigger, [copyBtn(sn.trigger)]));
+    let n = 4;
+    modelSteps(step).forEach((s) => { s.querySelector('.num').textContent = String(n++); body.append(s); });
+    body.append(step(n++, ['Try it in game (needs op; restart the client first so it has the new class)'], sn.test, [copyBtn(sn.test)]));
+    body.append(step(n++, ['Play it from the ability (server side)'], sn.trigger, [copyBtn(sn.trigger)]));
     body.append(el('p', { class: 'hint', html: 'The design travels inside the Java file (the <code>// vfx-studio:</code> lines at the end). To change the effect later, <b>Open…</b> that .java file here, edit, and export again over it.' }));
     openModal(`Export ${sn.cls}`, body);
+  }
+
+  /** Export steps for the model files the enabled layers use (the mod loads them from its resources). */
+  function modelSteps(step) {
+    const e = S.effect, used = new Set();
+    e.layers.forEach((l) => {
+      if (!l.enabled) return;
+      M.TYPES[l.type].props.forEach((p) => { if (p.kind === 'model' && l[p.key]) used.add(l[p.key]); });
+    });
+    const out = [];
+    e.models.filter((m) => used.has(m.name)).forEach((m) => {
+      const obj = MS.get(m.obj), png = MS.get(m.tex);
+      const solidTex = e.layers.some((l) => l.enabled && l.type === 'modelSolid' && l.model === m.name && l.useTexture);
+      out.push(step(0, ['Save the model as ', el('code', { text: `src/main/resources/assets/lotmcraft/vfx_models/${m.name}.obj` })], null,
+        obj ? [el('button', { class: 'small primary', text: `Download ${m.name}.obj`, onclick: () => download(`${m.name}.obj`, obj, 'text/plain') })]
+          : [el('span', { class: 'warn', text: 'OBJ data missing - load it in the Effect tab' })]));
+      if (m.tex && solidTex) {
+        out.push(step(0, ['Save its texture as ', el('code', { text: `src/main/resources/assets/lotmcraft/textures/vfx_models/${m.name}.png` })], null,
+          png ? [el('button', { class: 'small primary', text: `Download ${m.name}.png`, onclick: () => downloadUrl(`${m.name}.png`, png) })]
+            : [el('span', { class: 'warn', text: 'texture data missing - load it in the Effect tab' })]));
+      }
+    });
+    return out;
   }
 
   /** Export steps for a cutscene: the effect class (if it draws anything) and the cutscene file. */
@@ -2020,6 +2178,7 @@
         [copyBtn(comp.java), ' ', el('button', { class: 'small primary', text: `Download ${sn.file}`, onclick: () => download(sn.file, comp.java, 'text/x-java') })]));
       body.append(step(n++, ['Give it an id in ', el('code', { text: 'EffectIds.java' }), ` (the cutscene file refers to ${S.effect.idNumber} - set it in the Effect tab)`], sn.ids, [copyBtn(sn.ids)]));
       body.append(step(n++, ['Register it in ', el('code', { text: 'EffectRegistry.java' })], sn.reg, [copyBtn(sn.reg)]));
+      modelSteps(step).forEach((s) => { s.querySelector('.num').textContent = String(n++); body.append(s); });
     } else {
       body.append(el('p', { class: 'hint', text: 'Nothing is drawn or played besides the camera, so no Java class is needed - just the cutscene file.' }));
     }
@@ -2077,6 +2236,15 @@
       <h3>Motion trails</h3>
       <p>The <b>Motion trail</b> layer draws a ribbon through where its point was over the last ticks. It needs movement: the game
       records where the entity went, and the preview uses <b>Entity moves</b> (Walk a circle, Run back and forth…) in the Preview panel.</p>
+      <h3>OBJ models</h3>
+      <p>Load a Wavefront <b>.obj</b> in the Effect tab → <b>Models</b> (and a PNG texture for it), then add a <b>Model (wireframe)</b>
+      or <b>Model (solid)</b> layer. The model is fitted to 1 block on its largest side, standing on the ground; the layer's <b>Size</b>
+      scales it. <b>Wireframe</b> draws its edges as glowing lines that build in as <b>Build</b> goes 0 → 1 (bottom up, top down, from
+      the centre or scattered), with a bright front and optional vertex dots. <b>Solid</b> draws it with its texture and shading, a
+      rim of light round its silhouette and a <b>Dissolve</b> with a glowing edge; as <b>Light</b> it turns into a ghostly, additive
+      copy. The models' data is kept in this browser and saved inside the .vfx.json; <b>Export</b> lists the .obj / .png files to copy
+      into the mod (<code>assets/lotmcraft/vfx_models/</code> and <code>textures/vfx_models/</code>). Keep models small: every
+      triangle is drawn every frame.</p>
       <h3>Testing</h3>
       <p><b>Entity moves</b> walks, jumps or turns the stand-in so you can check effects that follow it (and ones that stay behind).
       Camera views: <kbd>1</kbd> front · <kbd>2</kbd> side · <kbd>3</kbd> back · <kbd>4</kbd> top · <kbd>5</kbd> through the eyes.
@@ -2239,6 +2407,10 @@
   function boot() {
     try {
       vp = new VFX.Viewport($('view'));
+      vp.texSource = (name) => {
+        const m = S.effect.models.find((x) => x.name === name);
+        return m ? MS.get(m.tex) || null : null;
+      };
     } catch (ex) {
       $('viewError').hidden = false;
       $('viewError').textContent = 'The 3D preview is not available: ' + ex.message;
@@ -2266,6 +2438,8 @@
     updatePlay();
     fitView();
     requestAnimationFrame(frame);
+    // model data kept in the browser arrives a moment later
+    MS.init(() => { if (S.effect.models.length) renderAll(); });
   }
 
   // for debugging from the console

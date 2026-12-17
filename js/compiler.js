@@ -165,7 +165,13 @@
       L.visible = compileExpr(layer.visible, scope, 'layer', layer.id, 'visible', layerUsed);
       PLACEMENT.forEach((k) => { L.exprs[k] = compileExpr(layer[k], scope, 'layer', layer.id, k, layerUsed); });
       def.props.forEach((p) => {
-        if (p.kind === 'bool') return;
+        if (p.kind === 'bool' || p.kind === 'choice') return;
+        if (p.kind === 'model') {
+          const name = String(layer[p.key] || '');
+          if (!name) err('layer', layer.id, p.key, 'choose a model (load an OBJ in the Effect tab → Models)');
+          else if (!e.models.some((m) => m.name === name)) err('layer', layer.id, p.key, `unknown model "${name}" (Effect tab → Models)`);
+          return;
+        }
         L.exprs[p.key] = compileExpr(layer[p.key], p.kind === 'path' ? pathScope : scope, 'layer', layer.id, p.key, layerUsed);
       });
       (def.colors || []).forEach((slot, si) => {
@@ -191,6 +197,12 @@
         }
         L.colors.push(cs);
       });
+      L.solid = layer.type === 'modelSolid';
+      if (L.solid) {
+        // its textured pass ("name" / "name+") if it draws its texture
+        const m = e.models.find((x) => x.name === layer.model);
+        L.texPass = layer.useTexture && m && m.tex ? m.name + (layer.blend === 'blend' ? '' : '+') : null;
+      }
       if (errors.length > before) { L.broken = true; }
       L.needLoop = !(L.repeat && X.constant(L.repeat) === 1) || layerUsed.has('i') || layerUsed.has('n');
       L.alwaysVisible = L.visible && X.constant(L.visible) !== null && X.constant(L.visible) !== 0;
@@ -241,8 +253,13 @@
       err('effect', null, 'js', 'internal: ' + ex.message);
     }
     // like usesXray() in the exported class: only then are the two x-ray passes drawn
-    const xray = layerPlans.some((L) => L.layer.xray);
-    return { errors, draw, xray, java: buildJava(plan, errors), effect: e };
+    const xray = layerPlans.some((L) => L.layer.xray && !L.solid);
+    return { errors, draw, xray, texPasses: texPasses(layerPlans), java: buildJava(plan, errors), effect: e };
+  }
+
+  /** The textured passes the effect needs (VfxEffect#texturePasses), in layer order, each once. */
+  function texPasses(layerPlans) {
+    return [...new Set(layerPlans.filter((L) => L.texPass).map((L) => L.texPass))];
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -342,8 +359,12 @@
         `${B.orient(orientIdx)}, ${ex('turn')}, ${ex('tilt')}, ${ex('roll')}, ${ex('spin')}, ${ex('scale')});`);
       const a = {};
       def.props.forEach((p) => {
-        a[p.key] = p.kind === 'bool' ? B.num(layer[p.key] ? 1 : 0) : ex(p.key);
+        if (p.kind === 'bool') a[p.key] = B.num(layer[p.key] ? 1 : 0);
+        else if (p.kind === 'choice') a[p.key] = B.num(Math.max(0, (p.options || []).findIndex((o) => o[0] === layer[p.key])));
+        else if (p.kind === 'model') a[p.key] = JSON.stringify(String(layer[p.key] || ''));
+        else a[p.key] = ex(p.key);
       });
+      a.light = B.num(layer.blend === 'blend' ? 0 : 1);
       L.colors.forEach((cslot, si) => {
         const alpha = cslot.ast ? B.expr(cslot.ast) : B.num(1);
         a['c' + (si + 1)] = cslot.to
@@ -383,11 +404,21 @@
       out(d, '}');
     };
 
+    // solid models pick their own passes: the body in its textured pass (or blend / light), rim and edge in light
+    const solids = live.filter((L) => L.solid);
+    if (solids.length) {
+      out(0, 'if (c.textured() || !c.xray()) {');
+      solids.forEach((L) => emitLayer(L, 1));
+      out(0, '}');
+    }
+    if (texPasses(live).length) out(0, 'if (c.textured()) return;');
+
     // group the layers by pass: blend / light, each normal or x-ray
+    const rest = live.filter((L) => !L.solid);
     const groups = [[true, false], [false, false], [true, true], [false, true]]
-      .map(([bl, xr]) => ({ bl, xr, layers: live.filter((L) => (L.layer.blend === 'blend') === bl && !!L.layer.xray === xr) }))
+      .map(([bl, xr]) => ({ bl, xr, layers: rest.filter((L) => (L.layer.blend === 'blend') === bl && !!L.layer.xray === xr) }))
       .filter((g) => g.layers.length);
-    const anyXray = live.some((L) => L.layer.xray);
+    const anyXray = rest.some((L) => L.layer.xray);
     if (!anyXray && groups.length === 2) {
       out(0, 'if (c.blend()) {');
       groups[0].layers.forEach((L) => emitLayer(L, 1));
@@ -513,7 +544,15 @@
       lines.push('    }');
       lines.push('');
     }
-    if (plan.layerPlans.some((L) => L.layer.xray)) {
+    const tex = texPasses(plan.layerPlans);
+    if (tex.length) {
+      lines.push('    @Override');
+      lines.push('    protected String[] texturePasses() {');
+      lines.push(`        return new String[]{${tex.map((x) => JSON.stringify(x)).join(', ')}};`);
+      lines.push('    }');
+      lines.push('');
+    }
+    if (plan.layerPlans.some((L) => L.layer.xray && !L.solid)) {
       lines.push('    @Override');
       lines.push('    protected boolean usesXray() {');
       lines.push('        return true;');

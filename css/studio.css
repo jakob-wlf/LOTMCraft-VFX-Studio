@@ -443,3 +443,11 @@ input.expr.keyed { border-color: #6d5a2a; background: #17150f; }
 .library .lib-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .library .lib-info { font-size: 11px; }
 .library .lib-actions { display: flex; gap: 4px; }
+
+/* Effect tab → Models */
+.rowlist .item.mdl { grid-template-columns: 1fr; border: 1px solid var(--line, #2a2f45); border-radius: 6px; padding: 6px; }
+.rowlist .item.mdl .mdl-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.rowlist .item.mdl .mdl-row input { flex: 1; min-width: 0; }
+.rowlist .item.mdl .dim { color: var(--faint); font-size: 11.5px; flex: 1; }
+.rowlist .item.mdl .warn, .step .warn { color: var(--bad); font-size: 11.5px; flex: 1; }
+.mthumb { width: 32px; height: 32px; image-rendering: pixelated; border: 1px solid var(--line, #2a2f45); border-radius: 3px; background: #000; }

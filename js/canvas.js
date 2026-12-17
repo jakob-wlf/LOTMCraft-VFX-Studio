@@ -95,6 +95,168 @@
     get vertices() { return this.length / 7; }
   }
 
+  /** Textured triangles for a model's textured pass: x, y, z, r, g, b, a, u, v per vertex. */
+  class TexBuffer {
+    constructor() { this.data = new Float32Array(9 * 3 * 1024); this.length = 0; }
+    reset() { this.length = 0; }
+    ensure(n) {
+      if (this.length + n <= this.data.length) return;
+      let size = this.data.length * 2;
+      while (size < this.length + n) size *= 2;
+      const next = new Float32Array(size);
+      next.set(this.data.subarray(0, this.length));
+      this.data = next;
+    }
+    vert(p, c, u, v) {
+      const d = this.data, i = this.length;
+      d[i] = p[0]; d[i + 1] = p[1]; d[i + 2] = p[2];
+      d[i + 3] = ((c >>> 16) & 255) / 255; d[i + 4] = ((c >>> 8) & 255) / 255; d[i + 5] = (c & 255) / 255; d[i + 6] = (c >>> 24) / 255;
+      d[i + 7] = u; d[i + 8] = v;
+      this.length = i + 9;
+    }
+  }
+
+  // ---- OBJ models: twin of VfxModel.java ----
+
+  const MAX_TRIS = 65536, MAX_EDGES = 65536, MAX_VERTS = 65536;
+  const EMPTY_MODEL = Object.freeze({ tp: new Float32Array(0), tuv: new Float32Array(0), tn: new Float32Array(0),
+    ep: new Float32Array(0), vp: new Float32Array(0), tris: 0, edges: 0, verts: 0, top: 0, radius: 0, textured: false });
+
+  const objNum = (s) => { const f = F(parseFloat(s)); return Number.isFinite(f) ? f : 0; };
+  /** A 1-based (or negative, counted back) OBJ index as 0-based, or -1 if missing / out of range. */
+  function objIndex(s, count) {
+    if (!/^[+-]?\d+$/.test(s)) return -1;
+    const i = parseInt(s, 10);
+    const r = i < 0 ? count + i : i - 1;
+    return r >= 0 && r < count ? r : -1;
+  }
+
+  /**
+   * Parses OBJ text into a mesh like VfxModel.parse: centred on x / z, standing on y = 0, largest extent 1; polygons
+   * fanned into triangles, their outline edges kept once each, texture v flipped.
+   */
+  function parseObj(text) {
+    const v = [], vt = [], vn = [], tp = [], tuv = [], tn = [], edgeList = [];
+    const seen = new Set();
+    const cv = new Array(64), ct = new Array(64), cn = new Array(64);
+    const corner3 = (i) => { tp.push(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]); };
+    const cornerUv = (i) => { if (i < 0) tuv.push(0, 0); else tuv.push(vt[i * 2], F(1 - vt[i * 2 + 1])); };
+    const faceNormal = (a, b, c) => {
+      const ax = v[a * 3], ay = v[a * 3 + 1], az = v[a * 3 + 2];
+      const e1x = F(v[b * 3] - ax), e1y = F(v[b * 3 + 1] - ay), e1z = F(v[b * 3 + 2] - az);
+      const e2x = F(v[c * 3] - ax), e2y = F(v[c * 3 + 1] - ay), e2z = F(v[c * 3 + 2] - az);
+      const nx = F(F(e1y * e2z) - F(e1z * e2y)), ny = F(F(e1z * e2x) - F(e1x * e2z)), nz = F(F(e1x * e2y) - F(e1y * e2x));
+      const l = F(Math.sqrt(F(F(F(nx * nx) + F(ny * ny)) + F(nz * nz))));
+      return l > 1.0e-12 ? [F(nx / l), F(ny / l), F(nz / l)] : [0, 1, 0];
+    };
+    const cornerNormal = (i, face) => {
+      let x = face[0], y = face[1], z = face[2];
+      if (i >= 0) {
+        const nx = vn[i * 3], ny = vn[i * 3 + 1], nz = vn[i * 3 + 2];
+        const l = F(Math.sqrt(F(F(F(nx * nx) + F(ny * ny)) + F(nz * nz))));
+        if (l > 1.0e-6) { x = F(nx / l); y = F(ny / l); z = F(nz / l); }
+      }
+      tn.push(x, y, z);
+    };
+    String(text).split('\n').forEach((raw) => {
+      const line = raw.trim();
+      if (line.length < 2 || line[0] === '#') return;
+      const tok = line.split(/\s+/);
+      switch (tok[0]) {
+        case 'v':
+          if (tok.length >= 4 && v.length / 3 < MAX_VERTS) v.push(objNum(tok[1]), objNum(tok[2]), objNum(tok[3]));
+          break;
+        case 'vt':
+          if (tok.length >= 3) vt.push(objNum(tok[1]), objNum(tok[2]));
+          break;
+        case 'vn':
+          if (tok.length >= 4) vn.push(objNum(tok[1]), objNum(tok[2]), objNum(tok[3]));
+          break;
+        case 'f': {
+          let k = 0;
+          const nv = v.length / 3, nt = vt.length / 2, nn = vn.length / 3;
+          for (let i = 1; i < tok.length && k < 64; i++) {
+            const parts = tok[i].split('/');
+            const pi = objIndex(parts[0], nv);
+            if (pi < 0) return;
+            cv[k] = pi;
+            ct[k] = parts.length > 1 ? objIndex(parts[1], nt) : -1;
+            cn[k] = parts.length > 2 ? objIndex(parts[2], nn) : -1;
+            k++;
+          }
+          if (k < 3) return;
+          for (let i = 0; i < k; i++) {
+            const a = cv[i], b = cv[(i + 1) % k];
+            if (a === b || edgeList.length >= MAX_EDGES) continue;
+            const key = Math.min(a, b) * MAX_VERTS + Math.max(a, b);
+            if (!seen.has(key)) { seen.add(key); edgeList.push([a, b]); }
+          }
+          for (let i = 1; i + 1 < k && tp.length / 9 < MAX_TRIS; i++) {
+            corner3(cv[0]); corner3(cv[i]); corner3(cv[i + 1]);
+            cornerUv(ct[0]); cornerUv(ct[i]); cornerUv(ct[i + 1]);
+            const fn = faceNormal(cv[0], cv[i], cv[i + 1]);
+            cornerNormal(cn[0], fn); cornerNormal(cn[i], fn); cornerNormal(cn[i + 1], fn);
+          }
+          break;
+        }
+        default:
+      }
+    });
+    if (!tp.length) return EMPTY_MODEL;
+
+    let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (let i = 0; i < v.length; i += 3) {
+      minX = Math.min(minX, v[i]); maxX = Math.max(maxX, v[i]);
+      minY = Math.min(minY, v[i + 1]); maxY = Math.max(maxY, v[i + 1]);
+      minZ = Math.min(minZ, v[i + 2]); maxZ = Math.max(maxZ, v[i + 2]);
+    }
+    const cx = F(F(minX + maxX) * 0.5), cz = F(F(minZ + maxZ) * 0.5);
+    const ext = Math.max(F(maxX - minX), Math.max(F(maxY - minY), F(maxZ - minZ)));
+    const sc = ext > 0 ? F(1 / ext) : 1;
+    const norm = (arr) => {
+      const out = new Float32Array(arr.length);
+      for (let i = 0; i < arr.length; i += 3) {
+        out[i] = F(arr[i] - cx) * sc;
+        out[i + 1] = F(arr[i + 1] - minY) * sc;
+        out[i + 2] = F(arr[i + 2] - cz) * sc;
+      }
+      return out;
+    };
+    const p = norm(tp), vpos = norm(v);
+    const ep = new Float32Array(edgeList.length * 6);
+    edgeList.forEach(([a, b], i) => {
+      ep.set(vpos.subarray(a * 3, a * 3 + 3), i * 6);
+      ep.set(vpos.subarray(b * 3, b * 3 + 3), i * 6 + 3);
+    });
+    const top = F(F(maxY - minY) * sc), half = F(top * 0.5);
+    let r = 0;
+    for (let i = 0; i < vpos.length; i += 3) {
+      const dx = vpos[i], dy = F(vpos[i + 1] - half), dz = vpos[i + 2];
+      r = Math.max(r, F(Math.sqrt(F(F(F(dx * dx) + F(dy * dy)) + F(dz * dz)))));
+    }
+    return { tp: p, tuv: new Float32Array(tuv), tn: new Float32Array(tn), ep, vp: vpos,
+      tris: p.length / 9, edges: ep.length / 6, verts: vpos.length / 3, top, radius: r, textured: false };
+  }
+
+  const MODEL_UP = 0, MODEL_DOWN = 1, MODEL_OUT = 2, MODEL_RANDOM = 3;
+  const LIGHT = (() => {
+    const lx = F(0.33), ly = F(0.88), lz = F(0.34), l = F(Math.sqrt(F(F(F(lx * lx) + F(ly * ly)) + F(lz * lz))));
+    return [F(lx / l), F(ly / l), F(lz / l)];
+  })();
+  function modelKey(md, dir, x, y, z, rnd) {
+    switch (dir) {
+      case MODEL_UP: return md.top > 0 ? y / md.top : 0;
+      case MODEL_DOWN: return md.top > 0 ? 1 - y / md.top : 0;
+      case MODEL_OUT: {
+        const dy = y - md.top * 0.5;
+        const d = Math.sqrt(x * x + dy * dy + z * z);
+        return md.radius > 0 ? d / md.radius : 0;
+      }
+      default: return rnd;
+    }
+  }
+  const frontCol = (colLine, colFront, past, g) => (g <= 0 ? colLine : lerpArgb(colFront, colLine, Math.min(1, past / g)));
+
   const clear = (c) => (c >>> 24) === 0;
   const count = (n) => { const c = Math.floor(n + 0.5); return c < 0 ? 0 : Math.min(c, 4096); };
 
@@ -106,7 +268,10 @@
       this.endX = 0; this.endY = 0; this.endZ = 0;
       this.infinite = false;
       this.params = [];
-      this.buffers = { blend: new TriBuffer(), add: new TriBuffer(), blendX: new TriBuffer(), addX: new TriBuffer() };
+      this.buffers = { blend: new TriBuffer(), add: new TriBuffer(), blendX: new TriBuffer(), addX: new TriBuffer(), tex: {} };
+      // meshes by name for model layers (set by the studio; VfxModels in game) and the textured pass state
+      this.models = {};
+      this.texturedPass = false; this.texModel = ''; this.texAdd = false;
       this.out = this.buffers.blend;
       this.additive = false; this.xrayPass = false;
       this.cx = 0; this.cy = 0; this.cz = 5;
@@ -132,11 +297,25 @@
     pass(add, xray) {
       this.additive = !!add;
       this.xrayPass = !!xray;
+      this.texturedPass = false;
       this.out = this.buffers[(add ? 'add' : 'blend') + (xray ? 'X' : '')];
       this.plain();
     }
+    /** The textured pass of one model ("name" blended, add = additive): buffers.tex[name or name+]. */
+    texPass(model, add) {
+      this.additive = false;
+      this.xrayPass = false;
+      this.texturedPass = true;
+      this.texModel = model;
+      this.texAdd = !!add;
+      const key = model + (add ? '+' : '');
+      this.out = this.buffers.tex[key] || (this.buffers.tex[key] = new TexBuffer());
+      this.plain();
+    }
+    model(name) { return this.models[name] || EMPTY_MODEL; }
     resetBuffers() {
-      Object.values(this.buffers).forEach((b) => b.reset());
+      ['blend', 'add', 'blendX', 'addX'].forEach((k) => this.buffers[k].reset());
+      Object.values(this.buffers.tex).forEach((b) => b.reset());
       this.quads = 0;
       this.fired = []; this.shakeAmt = 0; this.flashCol = 0; this.vignetteCol = 0; this.texts = [];
     }
@@ -146,7 +325,8 @@
     }
 
     blend() { return !this.additive; }
-    is(blend, xray) { return blend === !this.additive && xray === this.xrayPass; }
+    is(blend, xray) { return !this.texturedPass && blend === !this.additive && xray === this.xrayPass; }
+    textured() { return this.texturedPass; }
     xray() { return this.xrayPass; }
 
     // ---- modifiers ----
@@ -276,6 +456,7 @@
 
     // ---- low level ----
     quad(a, ca, b, cb, c, cc, d, cd) {
+      if (this.texturedPass) return; // its buffer takes texTri only
       const halo = this.haloW > 0;
       if (halo && !this.stroking) return;
       const k = this.gOpacity * this.lOpacity * (halo ? this.haloA : 1);
@@ -289,6 +470,21 @@
       o.ensure(42);
       o.vert(a, ca); o.vert(b, cb); o.vert(c, cc);
       o.vert(a, ca); o.vert(c, cc); o.vert(d, cd);
+      this.quads++;
+    }
+
+    texTri(a, au, av, ca, b, bu, bv, cb, c, cu, cv, cc) {
+      if (this.haloW > 0) return;
+      const k = this.gOpacity * this.lOpacity;
+      if (k <= 0) return;
+      if (k < 1) { ca = fadeArgb(ca, k); cb = fadeArgb(cb, k); cc = fadeArgb(cc, k); }
+      if (this.wobAmp !== 0) {
+        this.wob(a, this.qa); this.wob(b, this.qb); this.wob(c, this.qc);
+        a = this.qa; b = this.qb; c = this.qc;
+      }
+      const o = this.out;
+      o.ensure(27);
+      o.vert(a, ca, au, av); o.vert(b, cb, bu, bv); o.vert(c, cc, cu, cv);
       this.quads++;
     }
 
@@ -1475,6 +1671,102 @@
         }
       }
     }
+
+    // ---- OBJ models (twins of VfxCanvas.java) ----
+
+    modelWire(f, name, size, build, dir, glow, w, dots, colLine, colFront) {
+      const md = this.model(name);
+      if (md.edges === 0 || size <= 0 || build <= 0 || (clear(colLine) && clear(colFront))) return;
+      const d = Math.trunc(dir);
+      const g = Math.max(0, glow), b = build * (1 + g), ws = w * f.scale;
+      const p = [0, 0, 0], q = [0, 0, 0], ep = md.ep;
+      if (ws > 0) {
+        for (let e = 0; e < md.edges; e++) {
+          const o = e * 6;
+          let ax = ep[o], ay = ep[o + 1], az = ep[o + 2], bx = ep[o + 3], by = ep[o + 4], bz = ep[o + 5];
+          const rnd = d === MODEL_RANDOM ? hash(F(F(e * F(0.37)) + F(3.1))) : 0;
+          let ka = modelKey(md, d, ax, ay, az, rnd), kb = modelKey(md, d, bx, by, bz, rnd);
+          if (kb < ka) {
+            [ax, bx] = [bx, ax]; [ay, by] = [by, ay]; [az, bz] = [bz, az]; [ka, kb] = [kb, ka];
+          }
+          if (b <= ka) continue;
+          const fr = kb > ka ? Math.min(1, (b - ka) / (kb - ka)) : 1;
+          const ex = ax + (bx - ax) * fr, ey = ay + (by - ay) * fr, ez = az + (bz - az) * fr, ke = ka + (kb - ka) * fr;
+          f.p3(ax * size, ay * size, az * size, p);
+          f.p3(ex * size, ey * size, ez * size, q);
+          this.ribbon(p[0], p[1], p[2], q[0], q[1], q[2], ws, ws, frontCol(colLine, colFront, b - ka, g), frontCol(colLine, colFront, b - ke, g));
+        }
+      }
+      if (dots > 0) {
+        const vp = md.vp;
+        for (let v = 0; v < md.verts; v++) {
+          const x = vp[v * 3], y = vp[v * 3 + 1], z = vp[v * 3 + 2];
+          const k = modelKey(md, d, x, y, z, d === MODEL_RANDOM ? hash(F(F(v * F(0.37)) + F(5.3))) : 0);
+          if (b <= k) continue;
+          f.p3(x * size, y * size, z * size, p);
+          this.sprite(p[0], p[1], p[2], dots * f.scale, frontCol(colLine, colFront, b - k, g));
+        }
+      }
+    }
+
+    modelSolid(f, name, size, light, useTex, shade, rimPow, dissolve, dir, edgeW, colTint, colRim, colEdge) {
+      const md = this.model(name);
+      if (md.tris === 0 || size <= 0) return;
+      const add = light > 0.5, tex = useTex > 0.5 && md.textured;
+      let body = this.texturedPass ? tex && this.texAdd === add && name === this.texModel : !tex && !this.xrayPass && this.additive === add;
+      const glowPass = !this.texturedPass && this.additive && !this.xrayPass;
+      const rim = glowPass && !clear(colRim);
+      const edge = glowPass && dissolve > 0 && edgeW > 0 && !clear(colEdge);
+      if (body && clear(colTint)) body = false;
+      if (!body && !rim && !edge) return;
+      const d = Math.trunc(dir);
+      const sh = Math.max(0, Math.min(1, shade));
+      const tp = md.tp, tn = md.tn, uv = md.tuv;
+      const pts = [this.pa, this.pb, this.pc], bc = [0, 0, 0], rc = [0, 0, 0];
+      for (let t3 = 0; t3 < md.tris; t3++) {
+        const o = t3 * 9;
+        let key = 0;
+        if (dissolve > 0) {
+          const gx = F(F(F(tp[o] + tp[o + 3]) + tp[o + 6]) / 3), gy = F(F(F(tp[o + 1] + tp[o + 4]) + tp[o + 7]) / 3);
+          const gz = F(F(F(tp[o + 2] + tp[o + 5]) + tp[o + 8]) / 3);
+          key = modelKey(md, d, gx, gy, gz, d === MODEL_RANDOM ? hash(F(F(t3 * F(0.37)) + F(1.7))) : 0);
+          if (key < dissolve) continue;
+        }
+        const inEdge = edge && key < dissolve + edgeW;
+        if (!body && !rim && !inEdge) continue;
+        for (let k = 0; k < 3; k++) {
+          const i = o + k * 3;
+          f.p3(tp[i] * size, tp[i + 1] * size, tp[i + 2] * size, pts[k]);
+          if (!body && !rim) continue;
+          const nx = f.ux * tn[i] + f.wx * tn[i + 1] + f.vx * tn[i + 2];
+          const ny = f.uy * tn[i] + f.wy * tn[i + 1] + f.vy * tn[i + 2];
+          const nz = f.uz * tn[i] + f.wz * tn[i + 1] + f.vz * tn[i + 2];
+          if (body) {
+            const ndl = Math.max(0, nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]);
+            bc[k] = sh > 0 ? shadeArgb(colTint, 1 - sh + sh * (0.45 + 0.55 * ndl)) : colTint;
+          }
+          if (rim) {
+            const vx = this.cx - pts[k][0], vy = this.cy - pts[k][1], vz = this.cz - pts[k][2];
+            const vl = Math.sqrt(vx * vx + vy * vy + vz * vz);
+            const ndv = vl > 1.0e-6 ? Math.abs(nx * vx + ny * vy + nz * vz) / vl : 1;
+            rc[k] = fadeArgb(colRim, Math.pow(Math.max(0, 1 - ndv), Math.max(0.1, rimPow)));
+          }
+        }
+        if (body) {
+          if (this.texturedPass) {
+            const u = t3 * 6;
+            this.texTri(this.pa, uv[u], uv[u + 1], bc[0], this.pb, uv[u + 2], uv[u + 3], bc[1], this.pc, uv[u + 4], uv[u + 5], bc[2]);
+          } else {
+            this.quad(this.pa, bc[0], this.pb, bc[1], this.pc, bc[2], this.pc, bc[2]);
+          }
+        }
+        if (rim) this.quad(this.pa, rc[0], this.pb, rc[1], this.pc, rc[2], this.pc, rc[2]);
+        if (inEdge) {
+          const ce = fadeArgb(colEdge, 1 - (key - dissolve) / edgeW);
+          this.quad(this.pa, ce, this.pb, ce, this.pc, ce, this.pc, ce);
+        }
+      }
+    }
   }
 
   const CRACK_SEGS = 8;
@@ -1522,6 +1814,8 @@
   }
 
   VFX.Canvas = Canvas;
+  VFX.parseObj = parseObj;
+  VFX.EMPTY_MODEL = EMPTY_MODEL;
   VFX.Frame = Frame;
   VFX.ANCHOR = { ORIGIN, CHEST, EYE, TOP, HAND, END };
   VFX.ORIENT = { GROUND, BILLBOARD, AXIS_BILLBOARD, FACING, LOOK, PATH };

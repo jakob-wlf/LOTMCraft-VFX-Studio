@@ -27,7 +27,10 @@
   const ORIENT_JAVA = ['GROUND', 'BILLBOARD', 'AXIS_BILLBOARD', 'FACING', 'LOOK', 'PATH'];
 
   // prop helper: [key, label, default, kind, help]
-  const P = (key, label, def, kind = 'expr', help = '') => ({ key, label, def, kind, help });
+  const P = (key, label, def, kind = 'expr', help = '', options = null) => ({ key, label, def, kind, help, options });
+
+  /** Build / dissolve orders of model layers (index = VfxCanvas.MODEL_UP …). */
+  const MODEL_ORDERS = [['up', 'Bottom → top'], ['down', 'Top → bottom'], ['out', 'Centre → out'], ['random', 'Scattered']];
 
   /**
    * Layer types. call(a) builds the canvas call from compiled arguments: a.<prop> for each prop, a.c1 / a.c2 / a.c3
@@ -442,6 +445,34 @@
       defaults: { alpha: 'fade(10, 15) * 0.85' },
       call: (a) => `c.butterflies(f, ${a.count}, ${a.radius}, ${a.height}, ${a.speed}, ${a.size}, ${a.flySeed}, ${a.c1}, ${a.c2})`,
     },
+    modelWire: {
+      label: 'Model (wireframe)', icon: '⬡', group: 'Models',
+      desc: 'An OBJ model (Effect tab → Models) drawn as glowing lines. Its edges build in as Build goes 0 → 1, with a bright ' +
+        'front: summoning, scanning, a construct taking shape. Upright on the ground; Size is its largest side in blocks.',
+      props: [P('model', 'Model', '', 'model'), P('size', 'Size', '2', 'expr', 'blocks across the model\'s largest side'),
+        P('build', 'Build', 'smooth(0, 40, t)', 'expr', '0 = nothing, 1 = every edge drawn'),
+        P('buildDir', 'Build order', 'up', 'choice', '', MODEL_ORDERS),
+        P('glow', 'Front glow', '0.1', 'expr', 'how far behind the build front the front colour fades (0 = none)'),
+        P('width', 'Line width', '0.025'), P('dots', 'Vertex dots', '0', 'expr', 'size of a dot on every vertex (0 = none)')],
+      colors: [['Line colour'], ['Front colour', true, 'core']],
+      defaults: { alpha: 'fade(5, 10) * 0.8' },
+      call: (a) => `c.modelWire(f, ${a.model}, ${a.size}, ${a.build}, ${a.buildDir}, ${a.glow}, ${a.width}, ${a.dots}, ${a.c1}, ${a.c2})`,
+    },
+    modelSolid: {
+      label: 'Model (solid)', icon: '⬢', group: 'Models',
+      desc: 'An OBJ model (Effect tab → Models) drawn solid with its texture, shaded, with a glowing rim and a dissolve. ' +
+        'Ink blend = a solid body; Light = a ghostly, additive one. Upright on the ground; Size is its largest side in blocks.',
+      props: [P('model', 'Model', '', 'model'), P('size', 'Size', '2', 'expr', 'blocks across the model\'s largest side'),
+        P('useTexture', 'Use its texture', true, 'bool'),
+        P('shade', 'Shading', '0.6', 'expr', '0 = flat, 1 = full light and shadow'),
+        P('rimPower', 'Rim sharpness', '2.5', 'expr', 'higher = a thinner rim of light'),
+        P('dissolve', 'Dissolve', '0', 'expr', '0 = whole, 1 = gone'),
+        P('dissolveDir', 'Dissolve order', 'random', 'choice', '', MODEL_ORDERS),
+        P('edge', 'Dissolve edge', '0.08', 'expr', 'width of the glowing edge where it dissolves')],
+      colors: [['Tint', false, 'core'], ['Rim colour', true, '', '0.7'], ['Dissolve edge colour', true, 'core']],
+      defaults: { blend: 'blend', color: 'core', alpha: 'fade(5, 10)' },
+      call: (a) => `c.modelSolid(f, ${a.model}, ${a.size}, ${a.light}, ${a.useTexture}, ${a.shade}, ${a.rimPower}, ${a.dissolve}, ${a.dissolveDir}, ${a.edge}, ${a.c1}, ${a.c2}, ${a.c3})`,
+    },
     sparks: {
       label: 'Sparks', icon: '✳', group: 'Particles',
       desc: 'A burst of streaking sparks with speed, drag and gravity. Age is the time since the burst: mod(t, 20) repeats it.',
@@ -464,7 +495,7 @@
     },
   };
 
-  const GROUPS = ['Shapes', 'Glyphs', '3D', 'Particles'];
+  const GROUPS = ['Shapes', 'Glyphs', '3D', 'Particles', 'Models'];
 
   /** Expression snippets offered next to fields, by field kind. */
   const PRESETS = {
@@ -549,6 +580,9 @@
       sounds: [],
       shakeAmt: '0', shakeRadius: '24',
       flashColor: 'core', flashAlpha: '0', flashRadius: '24',
+      // OBJ models used by model layers: { name, obj: key of the OBJ text, tex: key of the PNG or '' } (the data itself
+      // lives in the studio's model store and in saved .vfx.json files, not in the design)
+      models: [],
       // vignette: darkened (or tinted) screen edges for viewers nearby
       vigColor: 'ink', vigAlpha: '0', vigRadius: '24',
       // screen text (titles) and other effects played from this one
@@ -636,6 +670,12 @@
       o.follow = !!o.follow;
       return o;
     });
+    // a saved .vfx.json carries its models' data: into the model store with it, not into the design
+    if (e.modelData) {
+      if (VFX.modelStore) VFX.modelStore.absorb(e.modelData);
+      delete e.modelData;
+    }
+    e.models = (e.models || []).filter((m) => m && m.name).map((m) => ({ name: String(m.name), obj: String(m.obj || ''), tex: String(m.tex || '') }));
     e.layers = (e.layers || []).filter((l) => TYPES[l.type]).map((l) => {
       const src = Object.assign({}, l);
       // version 1 runeBand used "y" for both its height and the layer's placement
@@ -668,6 +708,12 @@
     return e;
   }
 
+  /** A model's file name: lower-case letters, digits and _ (it becomes vfx_models/<name>.obj in the mod). */
+  function modelName(raw) {
+    const n = String(raw || '').toLowerCase().replace(/\.obj$/, '').replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+    return n || 'model';
+  }
+
   function className(e) {
     let n = String(e.name || 'Effect').replace(/[^A-Za-z0-9_]/g, '');
     if (!/^[A-Za-z]/.test(n)) n = 'Fx' + n;
@@ -684,6 +730,6 @@
     ANCHORS, ORIENTS, ANCHOR_JAVA, ORIENT_JAVA, TYPES, GROUPS, PRESETS,
     uid, newLayer, newEffect, newSound, normalize, className, constName,
     AUDIENCES, newCutscene, newCaption, cutsceneId,
-    COMMAND_AS, newCommand, TEXT_POS, newText, newSpawn,
+    COMMAND_AS, newCommand, TEXT_POS, newText, newSpawn, MODEL_ORDERS, modelName,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

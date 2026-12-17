@@ -62,6 +62,12 @@
   const SKY_FS = `precision mediump float; varying float vY; uniform vec3 uSky; uniform vec3 uHorizon;
     void main() { float k = smoothstep(-0.2, 0.9, vY); gl_FragColor = vec4(mix(uHorizon, uSky, k), 1.0); }`;
 
+  // model layers drawn with their texture: texture × colour, cut out under 0.1 alpha (position_tex_color in game)
+  const TEX_VS = `attribute vec3 aPos; attribute vec4 aCol; attribute vec2 aUv; uniform mat4 uMVP; varying vec4 vCol; varying vec2 vUv;
+    void main() { vCol = aCol; vUv = aUv; gl_Position = uMVP * vec4(aPos, 1.0); }`;
+  const TEX_FS = `precision mediump float; varying vec4 vCol; varying vec2 vUv; uniform sampler2D uTex;
+    void main() { vec4 c = texture2D(uTex, vUv) * vCol; if (c.a < 0.1) discard; gl_FragColor = c; }`;
+
   class Viewport {
     constructor(canvas) {
       this.el = canvas;
@@ -73,6 +79,14 @@
       this.aPos = gl.getAttribLocation(this.prog, 'aPos');
       this.aCol = gl.getAttribLocation(this.prog, 'aCol');
       this.uMVP = gl.getUniformLocation(this.prog, 'uMVP');
+      this.texProg = program(gl, TEX_VS, TEX_FS);
+      this.tPos = gl.getAttribLocation(this.texProg, 'aPos');
+      this.tCol = gl.getAttribLocation(this.texProg, 'aCol');
+      this.tUv = gl.getAttribLocation(this.texProg, 'aUv');
+      this.tMVP = gl.getUniformLocation(this.texProg, 'uMVP');
+      // textures of model layers by data URL; [texSource](name) gives a model's PNG data URL (set by the studio)
+      this.textures = new Map();
+      this.texSource = null;
       this.buf = gl.createBuffer();
       this.skyBuf = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, this.skyBuf);
@@ -274,6 +288,7 @@
         if (o[0] || o[1] || o[2]) gl.uniformMatrix4fv(this.uMVP, false, mul(mvp, translation(o[0], o[1], o[2])));
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         this.drawBuffer(buffers.blend, gl.TRIANGLES);
+        if (buffers.tex) this.drawTextured(buffers.tex, o[0] || o[1] || o[2] ? mul(mvp, translation(o[0], o[1], o[2])) : mvp);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
         this.drawBuffer(buffers.add, gl.TRIANGLES);
         if ((buffers.blendX && buffers.blendX.length) || (buffers.addX && buffers.addX.length)) {
@@ -298,6 +313,71 @@
       gl.vertexAttribPointer(this.aCol, 4, gl.FLOAT, false, 28, 12);
       gl.drawArrays(mode, 0, tb.length / 7);
     }
+    /** The textured model passes, between the blend and the additive pass as in game: solid ones write depth. */
+    drawTextured(tex, mvp) {
+      const gl = this.gl;
+      const keys = Object.keys(tex).filter((k) => tex[k].length);
+      if (!keys.length) return;
+      gl.disableVertexAttribArray(this.aPos);
+      gl.disableVertexAttribArray(this.aCol);
+      gl.useProgram(this.texProg);
+      gl.uniformMatrix4fv(this.tMVP, false, mvp);
+      gl.uniform1i(gl.getUniformLocation(this.texProg, 'uTex'), 0);
+      gl.enableVertexAttribArray(this.tPos);
+      gl.enableVertexAttribArray(this.tCol);
+      gl.enableVertexAttribArray(this.tUv);
+      gl.activeTexture(gl.TEXTURE0);
+      keys.sort((a, b) => a.endsWith('+') - b.endsWith('+')).forEach((k) => {
+        const add = k.endsWith('+');
+        const t = this.texture(add ? k.slice(0, -1) : k);
+        if (!t) return;
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.depthMask(!add);
+        gl.blendFunc(gl.SRC_ALPHA, add ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
+        const tb = tex[k];
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+        gl.bufferData(gl.ARRAY_BUFFER, tb.data.subarray(0, tb.length), gl.STREAM_DRAW);
+        gl.vertexAttribPointer(this.tPos, 3, gl.FLOAT, false, 36, 0);
+        gl.vertexAttribPointer(this.tCol, 4, gl.FLOAT, false, 36, 12);
+        gl.vertexAttribPointer(this.tUv, 2, gl.FLOAT, false, 36, 28);
+        gl.drawArrays(gl.TRIANGLES, 0, tb.length / 9);
+      });
+      gl.depthMask(false);
+      gl.disableVertexAttribArray(this.tPos);
+      gl.disableVertexAttribArray(this.tCol);
+      gl.disableVertexAttribArray(this.tUv);
+      gl.useProgram(this.prog);
+      gl.enableVertexAttribArray(this.aPos);
+      gl.enableVertexAttribArray(this.aCol);
+    }
+
+    /** The GL texture of a model's PNG (loads it on first use; null until it is ready). */
+    texture(name) {
+      const url = this.texSource ? this.texSource(name) : null;
+      if (!url) return null;
+      let entry = this.textures.get(url);
+      if (!entry) {
+        entry = { tex: null };
+        this.textures.set(url, entry);
+        const img = new Image();
+        img.onload = () => {
+          const gl = this.gl, t = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, t);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+          // pixel art, as in game; WebGL 1 only repeats power-of-two textures
+          const pot = (n) => (n & (n - 1)) === 0;
+          const wrap = pot(img.width) && pot(img.height) ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+          entry.tex = t;
+        };
+        img.src = url;
+      }
+      return entry.tex;
+    }
+
     drawTris(arr) { this.drawBuffer({ data: arr, length: arr.length }, this.gl.TRIANGLES); }
     drawLines(arr) { this.drawBuffer({ data: arr, length: arr.length }, this.gl.LINES); }
 

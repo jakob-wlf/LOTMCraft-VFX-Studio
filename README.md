@@ -30,7 +30,7 @@ Work also autosaves in the browser, and **Save** writes a `.vfx.json`.
 
 | | |
 |---|---|
-| **Layer** | One primitive. Shapes: ring, disc, polygon, panel, stroke, sparkle, glow, rays/starburst, spiral, wave ring, grid, crescent/slash, filled star, ground cracks, ripples, wings, bloom. Glyphs: rune, rune circle, rune band, magic circle, eye, brackets, clock dial, constellation. 3D: line, curve, lightning, curtain, dome, prism/tower, orb, tube/cone, helix, crystal shards, motion trail, chain, tendrils, vortex, orbits, blades, flames. Particles: motes, sparks (thrown, with gravity and drag), smoke puffs, falling petals, butterflies. |
+| **Layer** | One primitive. Shapes: ring, disc, polygon, panel, stroke, sparkle, glow, rays/starburst, spiral, wave ring, grid, crescent/slash, filled star, ground cracks, ripples, wings, bloom. Glyphs: rune, rune circle, rune band, magic circle, eye, brackets, clock dial, constellation. 3D: line, curve, lightning, curtain, dome, prism/tower, orb, tube/cone, helix, crystal shards, motion trail, chain, tendrils, vortex, orbits, blades, flames. Particles: motes, sparks (thrown, with gravity and drag), smoke puffs, falling petals, butterflies. Models: OBJ wireframe, OBJ solid. |
 | **Light / Ink** | Light layers are additive (glows; they can't darken). Ink layers use normal blending (shadows, smoke). Ink is always drawn before light. |
 | **Repeat** | Copies of a layer. Each copy has `i` (0…n-1) and `n`: `spin = i * 360 / n` spreads them round a circle; `hash(seed + i)` varies them. |
 | **Anchor** | Origin (feet / play position), chest, eyes, top of head, hand, or the end point. |
@@ -46,6 +46,7 @@ Work also autosaves in the browser, and **Save** writes a `.vfx.json`.
 | **Screen** | Camera shake, a screen tint and a vignette for players near the effect, all expressions over time with a fall-off radius (client-side, `VfxScreenFx`). |
 | **Screen text** | Titles with an optional subtitle on the screens of players near the effect, at a tick for a number of ticks (top / middle / bottom, size, colour; lang keys work). Bars in the Tracks. |
 | **Play effects** | Starts other registered effects (by EffectIds number) at ticks, optionally repeating, at an offset or on the same entity: combine studio effects with hand-written ones. ▶ marks in the Tracks. |
+| **Models** | Wavefront OBJ files (plus an optional PNG texture) loaded in the Effect tab. **Model (wireframe)** builds the edges in as glowing lines; **Model (solid)** draws the textured, shaded mesh with a rim light and a dissolve (additive as Light). The design only names the models; their data lives in the browser (IndexedDB) and in saved .vfx.json files (`modelData`). In game they load from `assets/lotmcraft/vfx_models/<name>.obj` and `textures/vfx_models/<name>.png` (`VfxModels`, reloaded with F3+T); Export lists the files. |
 | **Motion trail** | A layer that draws a ribbon through where its point was over the last ticks. In game `VfxEffect` records the origin every tick; the preview uses **Entity moves**. Nothing shows while the entity stands still. |
 
 ## Cutscenes
@@ -85,7 +86,8 @@ vfx-studio/                    the editor (plain JS, no dependencies)
   js/expr.js                   expression parser -> JavaScript (preview) and Java (export)
   js/compiler.js               effect JSON -> preview draw function + Java class + snippets
   js/model.js, templates.js    layer types / defaults, starting templates
-  js/canvas.js, vfxmath.js     JS twins of VfxCanvas / VfxMath (what the preview draws with)
+  js/canvas.js, vfxmath.js     JS twins of VfxCanvas / VfxMath (what the preview draws with); canvas.js also parses OBJ
+  js/models.js                 the OBJ / texture data of model layers (IndexedDB, bundled into saved files)
   js/camera.js                 JS twin of cutscene/CameraPath (cutscene camera paths)
   js/viewport.js, ui.js        WebGL preview, editor UI
   js/tools.js                  timeline tracks, keyframe curve editor, autocomplete, WebM recording
@@ -95,7 +97,8 @@ src/main/java/de/jakob/lotm/rendering/vfxkit/
   VfxEffect                    base class of exported effects (an ActiveEffect): sets up the canvas, runs the passes
   VfxCanvas, VfxFrame          the drawing primitives, layer styles (glow, dash, wobble…) and placement maths
   VfxMath                      the expression functions (static-imported by exported classes)
-  VfxRenderTypes               the blend / additive render types, plus x-ray copies without depth test
+  VfxRenderTypes               the blend / additive render types, x-ray copies without depth test, textured model types
+  VfxModel, VfxModels          OBJ parser (twin of parseObj in canvas.js) and the client cache that loads them
   VfxScreenFx                  client camera shake, screen tint, vignette, screen text and sounds fired by effects
 command/VfxCommand             /vfx play|at|path|stop for testing effects by id
 
@@ -114,7 +117,8 @@ so random layouts match). The preview also does its maths in 32-bit floats like 
 hashed and dashed layouts land on the same vertices. **If you change a primitive or a math function, change both twins.**
 
 Passes: blend, then additive, then (only when a layer shows through blocks) blend and additive again without the
-depth test. Sounds, shake and tint are worked out in the first pass only.
+depth test. Sounds, shake and tint are worked out in the first pass only. Solid model layers with a texture add one
+textured pass per model (`texturePasses()`: `"name"` blended, `"name+"` additive) between blend and additive.
 
 Adding a new primitive: implement it in `VfxCanvas.java` and `canvas.js`, then add an entry to `TYPES` in
 `model.js` (fields, colour slots, and the `call` template). The editor, export and CLI pick it up from there.
