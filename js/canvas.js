@@ -1272,22 +1272,206 @@
       }
     }
 
-    wings(f, span, feathers, flap, w, colRoot, colTip) {
-      const m = Math.max(2, Math.min(64, count(feathers)));
+    wings(f, span, feathers, flap, fold, w, colRoot, colTip) {
+      const n = Math.max(4, Math.min(64, count(feathers)));
       if (span <= 0 || w <= 0 || (clear(colRoot) && clear(colTip))) return;
-      const fl = flap * DEG, cf = Math.cos(fl), sf = Math.sin(fl);
+      const np = Math.max(2, Math.floor((n * 9 + 10) / 20)), ns = Math.max(2, n - np);
+      const fl = flap * DEG, fo = fold * DEG;
+      const cf = Math.cos(fl), sf = Math.sin(fl), co = Math.cos(fo), so = Math.sin(fo);
       for (let side = -1; side <= 1; side += 2) {
-        let lx = 0, ly = 0;
-        for (let j = 0; j < m; j++) {
-          const k = j / (m - 1);
-          const ax = 0.12 + span * 0.42 * k, ay = span * 0.28 * Math.sin(k * PI * 0.85);
-          const ang = (-100 + 110 * k) * DEG, len = span * (0.28 + 0.4 * k);
-          const bx = ax + Math.cos(ang) * len, by = ay + Math.sin(ang) * len;
-          const rax = (ax * cf - ay * sf) * side, ray = ax * sf + ay * cf;
-          const rbx = (bx * cf - by * sf) * side, rby = bx * sf + by * cf;
-          if (j > 0) this.flat(f, lx, ly, rax, ray, w * 1.2, w * 1.2, colRoot, colRoot);
-          this.flat(f, rax, ray, rbx, rby, w, w * 0.2, colRoot, colTip);
-          lx = rax; ly = ray;
+        for (let i = 0; i < ns; i++) {
+          const k = (i + 0.5) / ns;
+          const ax = span * (0.09 + 0.31 * k), ay = span * 0.3 * Math.sin(k * PI * 0.5);
+          this.feather(f, side, ax, ay, (-88 + 18 * k) * DEG, span * (0.36 + 0.12 * k), w, 0.25, 0.9, span, cf, sf, co, so, colRoot, colTip);
+        }
+        for (let i = 0; i < np; i++) {
+          const k = i / (np - 1);
+          const hx = span * (0.4 + 0.1 * k), hy = span * (0.3 + 0.02 * k);
+          this.feather(f, side, hx, hy, (-75 + 68 * k) * DEG, span * (0.42 + 0.12 * k), w * 0.9, 0.3, 1, span, cf, sf, co, so, colRoot, colTip);
+        }
+        for (let i = 0; i < ns; i++) {
+          const k = (i + 0.25) / ns;
+          const ax = span * (0.09 + 0.31 * k), ay = span * 0.3 * Math.sin(k * PI * 0.5);
+          this.feather(f, side, ax, ay, (-100 + 30 * k) * DEG, span * (0.17 + 0.06 * k), w * 1.1, 0, 0.45, span, cf, sf, co, so, colRoot, colTip);
+        }
+      }
+    }
+
+    feather(f, side, bx, by, ang, len, wd, m0, m1, span, cf, sf, co, so, colRoot, colTip) {
+      const dx = Math.cos(ang), dy = Math.sin(ang), nx = -dy, ny = dx;
+      let plx = 0, ply = 0, prx = 0, pry = 0, pcol = 0;
+      for (let j = 0; j <= 6; j++) {
+        const k = j / 6;
+        const px = bx + dx * len * k, py = by + dy * len * k;
+        const h = wd * 0.5 * Math.sqrt(Math.max(0, Math.sin(PI * (0.1 + 0.9 * k))));
+        const lx = px + nx * h, ly = py + ny * h, rx = px - nx * h, ry = py - ny * h;
+        const col = lerpArgb(colRoot, colTip, m0 + (m1 - m0) * k);
+        if (j > 0) {
+          wingPoint(f, side, plx, ply, span, cf, sf, co, so, this.pa);
+          wingPoint(f, side, prx, pry, span, cf, sf, co, so, this.pb);
+          wingPoint(f, side, rx, ry, span, cf, sf, co, so, this.pc);
+          wingPoint(f, side, lx, ly, span, cf, sf, co, so, this.pd);
+          this.quad(this.pa, pcol, this.pb, pcol, this.pc, col, this.pd, col);
+        }
+        plx = lx; ply = ly; prx = rx; pry = ry; pcol = col;
+      }
+    }
+
+    // ---- constellation, bloom, blades, flames, butterflies (twins of VfxCanvas.java) ----
+
+    constellation(f, n0, r, reveal, starSize, twinkle, lw, seed, colStar, colLine) {
+      const n = Math.min(96, count(n0));
+      if (n === 0 || r <= 0) return;
+      const sx = new Array(n), sy = new Array(n), t = this.t;
+      for (let i = 0; i < n; i++) {
+        const s = F(F(seed) + F(i * F(4.79)));
+        const a = hash(s) * TAU, rr = r * sqrt(hash(s + F(1.9)));
+        sx[i] = Math.cos(a) * rr;
+        sy[i] = Math.sin(a) * rr;
+      }
+      if (lw > 0 && n > 1 && !clear(colLine)) {
+        const shown = reveal * (n - 1);
+        for (let i = 1; i < n; i++) {
+          const k = Math.max(0, Math.min(1, shown - (i - 1)));
+          if (k <= 0) break;
+          let best = 0, bd = Infinity;
+          for (let j = 0; j < i; j++) {
+            const dx = sx[j] - sx[i], dy = sy[j] - sy[i], d = dx * dx + dy * dy;
+            if (d < bd) { bd = d; best = j; }
+          }
+          this.flat(f, sx[best], sy[best], lerp(sx[best], sx[i], k), lerp(sy[best], sy[i], k), lw, lw, colLine, colLine);
+        }
+      }
+      if (starSize <= 0 || clear(colStar)) return;
+      const p = [0, 0, 0];
+      for (let i = 0; i < n; i++) {
+        const s = F(F(seed) + F(i * F(4.79)));
+        const tw = 1 - twinkle * (0.5 + 0.5 * Math.sin(t * (0.15 + 0.25 * hash(s + F(2.7))) + hash(s + F(3.3)) * TAU));
+        const sz = starSize * (0.6 + 0.8 * hash(s + F(4.1))) * tw;
+        f.p(sx[i], sy[i], p);
+        this.sprite(p[0], p[1], p[2], sz * f.scale, colStar);
+      }
+    }
+
+    bloom(f, petals, rings, r, open, cup, rotation, colBase, colTip) {
+      const n = Math.min(48, count(petals)), m = Math.max(1, Math.min(6, count(rings)));
+      if (n === 0 || r <= 0 || (clear(colBase) && clear(colTip))) return;
+      const lift = (1 - Math.max(0, Math.min(1, open))) * 80 * DEG;
+      for (let ring = m - 1; ring >= 0; ring--) {
+        const len = r * (1 - 0.3 * ring), li = lift + ring * 12 * DEG;
+        const cl = Math.cos(li), sl = Math.sin(li);
+        for (let i = 0; i < n; i++) {
+          const a = (rotation + (i + ring * 0.5) * 360 / n) * DEG;
+          const ca = Math.cos(a), sa = Math.sin(a);
+          let hw0 = 0, ax0 = 0, ay0 = 0, az0 = 0, c0 = colBase;
+          for (let j = 0; j <= 8; j++) {
+            const k = j / 8, u = len * k;
+            const h = u * cl, y = u * sl + cup * len * k * k;
+            const hw = len * 0.3 * Math.pow(Math.max(0, Math.sin(k * PI)), 0.7);
+            const ax = ca * h, az = sa * h;
+            const c1 = lerpArgb(colBase, colTip, k);
+            if (j > 0) {
+              f.p3(ax0 - sa * hw0, ay0, az0 + ca * hw0, this.pa);
+              f.p3(ax - sa * hw, y, az + ca * hw, this.pb);
+              f.p3(ax + sa * hw, y, az - ca * hw, this.pc);
+              f.p3(ax0 + sa * hw0, ay0, az0 - ca * hw0, this.pd);
+              this.quad(this.pa, c0, this.pb, c1, this.pc, c1, this.pd, c0);
+            }
+            hw0 = hw; ax0 = ax; ay0 = y; az0 = az; c0 = c1;
+          }
+        }
+      }
+    }
+
+    blades(f, n0, r, len, w, aim, spin, bob, rotation, colHilt, colTip) {
+      const n = Math.min(64, count(n0));
+      if (n === 0 || len <= 0 || w <= 0 || (clear(colHilt) && clear(colTip))) return;
+      const am = aim * DEG, cm = Math.cos(am), sm = Math.sin(am), t = this.t;
+      const mid = lerpArgb(colHilt, colTip, 0.4);
+      for (let i = 0; i < n; i++) {
+        const a = (rotation + i * 360 / n + t * spin) * DEG, ca = Math.cos(a), sa = Math.sin(a);
+        const by = bob * Math.sin(t * 0.1 + i * 2.1);
+        const px = ca * r, py = by, pz = sa * r;
+        const dx = ca * cm, dy = -sm, dz = sa * cm;
+        const cx = ca * sm, cy = cm, cz = sa * sm;
+        const hw = w * 0.5, b = len * 0.84;
+        this.bladeQuad(f, px - cx * hw, py - cy * hw, pz - cz * hw, px + cx * hw, py + cy * hw, pz + cz * hw,
+          px + dx * b + cx * hw, py + dy * b + cy * hw, pz + dz * b + cz * hw,
+          px + dx * b - cx * hw, py + dy * b - cy * hw, pz + dz * b - cz * hw, colHilt, mid);
+        const tx = px + dx * len, ty = py + dy * len, tz = pz + dz * len;
+        this.bladeQuad(f, px + dx * b - cx * hw, py + dy * b - cy * hw, pz + dz * b - cz * hw,
+          px + dx * b + cx * hw, py + dy * b + cy * hw, pz + dz * b + cz * hw, tx, ty, tz, tx, ty, tz, mid, colTip);
+        const gw = w * 1.6, gt = w * 0.18;
+        this.bladeQuad(f, px - cx * gw - dx * gt, py - cy * gw - dy * gt, pz - cz * gw - dz * gt,
+          px + cx * gw - dx * gt, py + cy * gw - dy * gt, pz + cz * gw - dz * gt,
+          px + cx * gw + dx * gt, py + cy * gw + dy * gt, pz + cz * gw + dz * gt,
+          px - cx * gw + dx * gt, py - cy * gw + dy * gt, pz - cz * gw + dz * gt, colHilt, colHilt);
+        const gr = w * 0.18, gl = len * 0.24;
+        this.bladeQuad(f, px - cx * gr, py - cy * gr, pz - cz * gr, px + cx * gr, py + cy * gr, pz + cz * gr,
+          px + cx * gr - dx * gl, py + cy * gr - dy * gl, pz + cz * gr - dz * gl,
+          px - cx * gr - dx * gl, py - cy * gr - dy * gl, pz - cz * gr - dz * gl, colHilt, colHilt);
+      }
+    }
+
+    bladeQuad(f, ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, colAB, colCD) {
+      f.p3(ax, ay, az, this.pa);
+      f.p3(bx, by, bz, this.pb);
+      f.p3(cx, cy, cz, this.pc);
+      f.p3(dx, dy, dz, this.pd);
+      this.quad(this.pa, colAB, this.pb, colAB, this.pc, colCD, this.pd, colCD);
+    }
+
+    flames(f, n0, r, h, w, flicker, seed, colBase, colTip) {
+      const n = Math.min(128, count(n0));
+      if (n === 0 || h <= 0 || w <= 0 || (clear(colBase) && clear(colTip))) return;
+      const p = [0, 0, 0], q = [0, 0, 0], t = this.t;
+      for (let i = 0; i < n; i++) {
+        const s = F(F(seed) + F(i * F(3.97)));
+        const a = (i + hash(s) * 0.8) * TAU / n, rr = r * (0.4 + 0.6 * sqrt(hash(s + F(1.3))));
+        const ph = hash(s + F(2.2)) * TAU, sp = 0.8 + 0.5 * hash(s + F(2.9));
+        const hi = h * (0.55 + 0.45 * hash(s + F(3.6))) * (1 - flicker * 0.35 * (0.5 + 0.5 * Math.sin(t * 0.45 * sp + ph)));
+        const bx = Math.cos(a) * rr, bz = Math.sin(a) * rr;
+        const wi = w * (0.7 + 0.3 * hash(s + F(4.4)));
+        let pw = 0, pcol = 0;
+        for (let j = 0; j <= 10; j++) {
+          const k = j / 10;
+          const sw = flicker * 0.3 * hi * k * k;
+          const x = bx * (1 - 0.5 * k) + sw * Math.sin(t * 0.3 * sp + k * 3 + ph);
+          const z = bz * (1 - 0.5 * k) + sw * Math.cos(t * 0.23 * sp + k * 2.4 + ph);
+          f.p3(x, hi * k, z, p);
+          const ws = wi * f.scale * Math.sin(Math.min(1, k * 1.6 + 0.12) * PI * 0.5) * (1 - k);
+          const col = lerpArgb(colBase, colTip, k);
+          if (j > 0) this.ribbon(q[0], q[1], q[2], p[0], p[1], p[2], pw, ws, pcol, col);
+          q[0] = p[0]; q[1] = p[1]; q[2] = p[2];
+          pw = ws; pcol = col;
+        }
+      }
+    }
+
+    butterflies(f, n0, r, h, speed, size, seed, colA, colB) {
+      const n = Math.min(256, count(n0));
+      if (n === 0 || size <= 0 || (clear(colA) && clear(colB))) return;
+      const t = this.t;
+      for (let i = 0; i < n; i++) {
+        const s = F(F(seed) + F(i * F(5.23)));
+        const dir = hash(s) < 0.5 ? -1 : 1, ph = hash(s + F(1.7)) * TAU, sp = 0.7 + 0.6 * hash(s + F(2.3));
+        const a = ph + dir * t * speed * sp * DEG + 0.4 * Math.sin(t * 0.04 + ph);
+        const rr = r * (0.55 + 0.45 * hash(s + F(3.1))) + r * 0.2 * Math.sin(t * 0.031 * sp + ph * 2);
+        const flap = Math.sin(t * 1.1 * sp + ph * 3) * 1.05 + 0.25;
+        const y = h * (0.2 + 0.7 * hash(s + F(4.3))) + 0.25 * Math.sin(t * 0.05 + ph) + 0.03 * Math.sin(flap);
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const px = ca * rr, pz = sa * rr;
+        const fx = -sa * dir, fz = ca * dir;
+        const sz = size * (0.7 + 0.6 * hash(s + F(5.5))) * 0.5;
+        const col = lerpArgb(colA, colB, hash(s + F(6.2))), edge = fadeArgb(col, 0.55);
+        const cf = Math.cos(flap), sf = Math.sin(flap);
+        for (let side = -1; side <= 1; side += 2) {
+          const ox = -fz * side * cf * sz, oy = sf * sz, oz = fx * side * cf * sz;
+          f.p3(px + fx * sz * 0.25, y, pz + fz * sz * 0.25, this.pa);
+          f.p3(px + ox + fx * sz * 0.6, y + oy, pz + oz + fz * sz * 0.6, this.pb);
+          f.p3(px + ox * 0.8 - fx * sz * 0.45, y + oy * 0.8, pz + oz * 0.8 - fz * sz * 0.45, this.pc);
+          f.p3(px - fx * sz * 0.3, y, pz - fz * sz * 0.3, this.pd);
+          this.quad(this.pa, col, this.pb, edge, this.pc, edge, this.pd, col);
         }
       }
     }
@@ -1303,6 +1487,11 @@
       y += Math.sin(a) * step;
       xs[j] = x; ys[j] = y; as[j] = a;
     }
+  }
+  function wingPoint(f, side, x, y, span, cf, sf, co, so, out) {
+    const x1 = x * cf - y * sf, y1 = x * sf + y * cf;
+    const back = x1 * so + 0.12 * x1 * x1 / span;
+    f.p3(side * x1 * co, -back, y1, out);
   }
   function orbitPoint(f, r, a, ct, st, cy, sy, out) {
     const x = Math.cos(a) * r;

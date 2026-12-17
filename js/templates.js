@@ -462,8 +462,8 @@
         texts: [{ title: 'Wings of Light', sub: 'The Sun answers', tick: '12', len: '70', color: 'main', alpha: '1', pos: 'top', size: '2.5', radius: '24' }],
         vigColor: 'main', vigAlpha: '0.25 * a * (1 - smooth(40, 100, t))', vigRadius: '16',
       }, [
-        L('wings', 'Wings', { span: '2.2 * open', flap: '10 + 14 * sin(t * 0.28)', feathers: '12', width: '0.13', alpha: '0.85 * a', alpha2: '0.15 * a' }),
-        L('wings', 'Wing glow', { span: '2.2 * open', flap: '10 + 14 * sin(t * 0.28)', feathers: '12', width: '0.34', alpha: '0.18 * a', alpha2: '0', haloW: '0' }),
+        L('wings', 'Wings', { span: '2.2 * open', flap: '8 + 14 * sin(t * 0.28)', fold: '30 - 10 * sin(t * 0.28)', feathers: '12', width: '0.26', alpha: '0.55 * a', alpha2: '0.12 * a' }),
+        L('wings', 'Wing glow', { span: '2.25 * open', flap: '8 + 14 * sin(t * 0.28)', fold: '30 - 10 * sin(t * 0.28)', feathers: '12', width: '0.4', alpha: '0.12 * a', alpha2: '0', haloW: '0' }),
         L('petals', 'Falling feathers', { blend: 'add', anchor: 'chest', y: '-1', radius: '2', height: '3', count: '24', fall: '0.02', size: '0.12', alpha: '0.7 * a', color2: 'core' }),
         L('ring', 'Halo', { anchor: 'top', y: '0.35', radius: '0.32', width: '0.05', soft: '0.5', color: 'core', alpha: 'a', tilt: '-12', orient: 'ground' }),
         L('glow', 'Back glow', { anchor: 'chest', facing: true, z: '-0.3', size: '1.4 * open', alpha: '0.3 * a' }),
@@ -517,6 +517,35 @@
         L('trail', 'Core', { length: '8', width: '0.25', color: 'core', alpha: 'fade(2, 10) * 0.9', alpha2: '0' }),
         L('trail', 'Feet', { anchor: 'origin', y: '0.1', length: '6', width: '0.4', alpha: 'fade(2, 10) * 0.4', alpha2: '0' }),
         L('sparks', 'Kick-off sparks', { anchor: 'origin', count: '20', age: 'mod(t, 12)', speed: '0.2', spread: '160', alpha: '0.8' }),
+      ]),
+    },
+    {
+      id: 'spirit_garden', title: 'Spirit garden', blurb: 'A lotus opens at the feet, spirit flames light round it and butterflies drift up.',
+      make: () => effect({
+        name: 'SpiritGarden', duration: 100, description: 'A blooming lotus with spirit flames and butterflies.',
+        palette: [{ name: 'main', hex: '#9fffd2' }, CORE, INK],
+        vars: [{ name: 'a', expr: 'fade(10, 20)' }],
+        sounds: [{ id: 'minecraft:block.amethyst_block.chime', tick: '0', volume: '1', pitch: '1.4', every: '0' }],
+      }, [
+        L('disc', 'Shadow', { blend: 'blend', color: 'ink', radius: '1.8', alpha: '0.3 * a', alpha2: '0', y: '0.02' }),
+        L('bloom', 'Lotus', { petals: '10', rings: '2', radius: '1.3', open: 'easeOut(linear(0, 35, t))', alpha: '0.55 * a', alpha2: '0.1 * a' }),
+        L('flames', 'Spirit flames', { repeat: '6', orbitR: '1.6', orbitA: 'i * 60 + t * 0.5', count: '3', radius: '0.08', height: '0.5', width: '0.16', alpha: '0.8 * a * smooth(15, 30, t)' }),
+        L('butterflies', 'Butterflies', { count: '8', radius: '1.6', height: '2.4', size: '0.22', alpha: '0.8 * a * smooth(25, 40, t)' }),
+      ]),
+    },
+    {
+      id: 'sword_halo', title: 'Sword halo', blurb: 'A ring of swords descends round the caster, points down, under a constellation that draws itself.',
+      make: () => effect({
+        name: 'SwordHalo', duration: 80, description: 'Swords gather round the caster under a star sign.',
+        palette: [{ name: 'main', hex: '#ffd88a' }, CORE, INK],
+        vars: [{ name: 'a', expr: 'fade(5, 15)' }, { name: 'k', expr: 'easeOut(linear(0, 25, t))' }],
+        sounds: [{ id: 'minecraft:item.trident.return', tick: '0', volume: '1', pitch: '0.8', every: '0' },
+          { id: 'minecraft:block.anvil.land', tick: '24', volume: '0.3', pitch: '1.8', every: '0' }],
+      }, [
+        L('blades', 'Swords', { count: '8', radius: '1.5', y: '2.5 - 1.6 * k', aim: '90', spinRate: '1.5', alpha: '0.85 * a', alpha2: 'a' }),
+        L('blades', 'Sword glow', { count: '8', radius: '1.5', y: '2.5 - 1.6 * k', aim: '90', spinRate: '1.5', width: '0.3', alpha: '0.15 * a', alpha2: '0' }),
+        L('constellation', 'Star sign', { count: '12', reveal: 'smooth(10, 50, t)', alpha: 'a', alpha2: '0.4 * a' }),
+        L('ring', 'Ground ring', { radius: '1.5', width: '0.05', alpha: '0.6 * a * k', y: '0.04' }),
       ]),
     },
   ];

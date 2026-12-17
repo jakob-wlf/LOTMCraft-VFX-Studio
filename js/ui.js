@@ -1196,31 +1196,50 @@
     $('previewToggle').textContent = S.previewOpen ? 'Preview ▾' : 'Preview ▸';
     const sc = S.scene, e = S.effect;
     const changedPrefs = () => savePrefs();
-    const range = (label, min, max, step, get, set, unit = '') => {
-      const val = el('span', { class: 'val', text: fmt(get()) + unit });
+    /**
+     * A slider with a number box beside it. Typed values may go past the slider's ends up to [lo]..[hi];
+     * [wrap] wraps angles into min..max instead (e.g. 270° facing becomes -90°).
+     */
+    const range = (label, min, max, step, get, set, unit = '', { lo = min, hi = max, wrap = false } = {}) => {
       const r = el('input', { type: 'range', min, max, step, value: String(get()) });
-      r.addEventListener('input', () => { set(Number(r.value)); val.textContent = fmt(get()) + unit; changedPrefs(); });
-      r.addEventListener('dblclick', () => { set(0); r.value = String(get()); val.textContent = fmt(get()) + unit; changedPrefs(); });
-      return el('div', { class: 'row' }, el('label', { text: label }), r, val);
+      const num = el('input', { type: 'number', class: 'num', step, value: fmt(get()), title: `Type a value (${fmt(lo)} to ${fmt(hi)}${unit})` });
+      const show = (fromBox) => {
+        r.value = String(Math.max(min, Math.min(max, get())));
+        if (!fromBox) num.value = fmt(get());
+      };
+      const apply = (v, fromBox) => {
+        if (!Number.isFinite(v)) return;
+        if (wrap && (v < min || v > max)) v = ((v - min) % (max - min) + (max - min)) % (max - min) + min;
+        else v = Math.max(lo, Math.min(hi, v));
+        set(v);
+        show(fromBox);
+        changedPrefs();
+      };
+      r.addEventListener('input', () => apply(Number(r.value), false));
+      r.addEventListener('dblclick', () => apply(0, false));
+      num.addEventListener('input', () => { if (num.value.trim() !== '') apply(Number(num.value), true); });
+      num.addEventListener('change', () => show(false));
+      num.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') num.blur(); });
+      return el('div', { class: 'row' }, el('label', { text: label }), r, el('span', { class: 'numwrap' }, num, unit ? el('span', { class: 'unit', text: unit }) : null));
     };
     if (isCut()) {
       body.append(el('div', { class: 'note', text: 'Cutscene: the stand-in is the player it is played on. They stand still while they watch.' }));
-      body.append(range('Facing', -180, 180, 1, () => sc.yaw, (v) => { sc.yaw = v; }, '°'));
-      if (followsEntity(e)) body.append(range('Height', 0.4, 6, 0.1, () => sc.height, (v) => { sc.height = v || 1.8; }));
+      body.append(range('Facing', -180, 180, 1, () => sc.yaw, (v) => { sc.yaw = v; }, '°', { wrap: true }));
+      if (followsEntity(e)) body.append(range('Height', 0.4, 6, 0.1, () => sc.height, (v) => { sc.height = v || 1.8; }, '', { lo: 0.1, hi: 64 }));
     } else if (!e.directional) {
       const mo = el('select', { title: 'Move the entity to test how the effect follows it (or stays behind)' },
         Object.entries(MOTIONS).map(([k, m]) => el('option', { value: k, text: m.label })));
       mo.value = sc.motion in MOTIONS ? sc.motion : 'still';
       mo.addEventListener('change', () => { sc.motion = mo.value; changedPrefs(); renderPreview(); });
       body.append(el('div', { class: 'row wide' }, el('label', { text: 'Entity moves' }), mo));
-      if (sc.motion !== 'still') body.append(range('Move speed', 0.25, 3, 0.05, () => sc.motionSpeed, (v) => { sc.motionSpeed = v || 1; }, '×'));
+      if (sc.motion !== 'still') body.append(range('Move speed', 0.25, 3, 0.05, () => sc.motionSpeed, (v) => { sc.motionSpeed = v || 1; }, '×', { lo: 0.05, hi: 10 }));
     }
     if (isCut()) {
       // set above
     } else if (followsEntity(e)) {
-      body.append(range('Facing', -180, 180, 1, () => sc.yaw, (v) => { sc.yaw = v; }, '°'));
+      body.append(range('Facing', -180, 180, 1, () => sc.yaw, (v) => { sc.yaw = v; }, '°', { wrap: true }));
       body.append(range('Look up/down', -90, 90, 1, () => sc.pitch, (v) => { sc.pitch = v; }, '°'));
-      body.append(range('Height', 0.4, 6, 0.1, () => sc.height, (v) => { sc.height = v || 1.8; }));
+      body.append(range('Height', 0.4, 6, 0.1, () => sc.height, (v) => { sc.height = v || 1.8; }, '', { lo: 0.1, hi: 64 }));
     } else {
       body.append(el('div', { class: 'note', text: e.directional ? 'Start → end effect: played at the start point; set the end point below.' : 'Not following an entity: it stays where it was played and sees yaw 0 and player sizes.' }));
     }

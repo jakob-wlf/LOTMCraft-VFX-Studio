@@ -30,7 +30,7 @@ Work also autosaves in the browser, and **Save** writes a `.vfx.json`.
 
 | | |
 |---|---|
-| **Layer** | One primitive. Shapes: ring, disc, polygon, panel, stroke, sparkle, glow, rays/starburst, spiral, wave ring, grid, crescent/slash, filled star, ground cracks, ripples, wings. Glyphs: rune, rune circle, rune band, magic circle, eye, brackets, clock dial. 3D: line, curve, lightning, curtain, dome, prism/tower, orb, tube/cone, helix, crystal shards, motion trail, chain, tendrils, vortex, orbits. Particles: motes, sparks (thrown, with gravity and drag), smoke puffs, falling petals. |
+| **Layer** | One primitive. Shapes: ring, disc, polygon, panel, stroke, sparkle, glow, rays/starburst, spiral, wave ring, grid, crescent/slash, filled star, ground cracks, ripples, wings, bloom. Glyphs: rune, rune circle, rune band, magic circle, eye, brackets, clock dial, constellation. 3D: line, curve, lightning, curtain, dome, prism/tower, orb, tube/cone, helix, crystal shards, motion trail, chain, tendrils, vortex, orbits, blades, flames. Particles: motes, sparks (thrown, with gravity and drag), smoke puffs, falling petals, butterflies. |
 | **Light / Ink** | Light layers are additive (glows; they can't darken). Ink layers use normal blending (shadows, smoke). Ink is always drawn before light. |
 | **Repeat** | Copies of a layer. Each copy has `i` (0…n-1) and `n`: `spin = i * 360 / n` spreads them round a circle; `hash(seed + i)` varies them. |
 | **Anchor** | Origin (feet / play position), chest, eyes, top of head, hand, or the end point. |
