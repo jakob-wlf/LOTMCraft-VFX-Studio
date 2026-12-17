@@ -451,3 +451,10 @@ input.expr.keyed { border-color: #6d5a2a; background: #17150f; }
 .rowlist .item.mdl .dim { color: var(--faint); font-size: 11.5px; flex: 1; }
 .rowlist .item.mdl .warn, .step .warn { color: var(--bad); font-size: 11.5px; flex: 1; }
 .mthumb { width: 32px; height: 32px; image-rendering: pixelated; border: 1px solid var(--line, #2a2f45); border-radius: 3px; background: #000; }
+
+/* + Add menu search */
+#addMenu .msearch { position: sticky; top: -4px; z-index: 1; width: 100%; box-sizing: border-box; margin: 0 0 4px; padding: 6px 8px;
+  background: #12151d; border: 1px solid #343b4e; border-radius: 4px; color: var(--text); }
+#addMenu .mnone { color: var(--faint); padding: 8px; font-size: 12px; }
+#addMenu .mitem.first { background: #283048; }
+.menu [hidden] { display: none !important; }

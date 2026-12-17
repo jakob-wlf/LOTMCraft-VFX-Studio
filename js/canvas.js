@@ -238,6 +238,18 @@
       tris: p.length / 9, edges: ep.length / 6, verts: vpos.length / 3, top, radius: r, textured: false };
   }
 
+  // sigil points: 0 = centre, 1..8 round the circle, 9..16 round a half-size circle between them
+  function sigilNodeX(node, r) {
+    if (node === 0) return 0;
+    const rr = node <= 8 ? r : F(r * 0.5);
+    return rr * Math.cos((node - 1) * TAU / 8 + (node > 8 ? TAU / 16 : 0));
+  }
+  function sigilNodeY(node, r) {
+    if (node === 0) return 0;
+    const rr = node <= 8 ? r : F(r * 0.5);
+    return rr * Math.sin((node - 1) * TAU / 8 + (node > 8 ? TAU / 16 : 0));
+  }
+
   const MODEL_UP = 0, MODEL_DOWN = 1, MODEL_OUT = 2, MODEL_RANDOM = 3;
   const LIGHT = (() => {
     const lx = F(0.33), ly = F(0.88), lz = F(0.34), l = F(Math.sqrt(F(F(F(lx * lx) + F(ly * ly)) + F(lz * lz))));
@@ -1669,6 +1681,142 @@
           f.p3(px - fx * sz * 0.3, y, pz - fz * sz * 0.3, this.pd);
           this.quad(this.pa, col, this.pb, edge, this.pc, edge, this.pd, col);
         }
+      }
+    }
+
+    featherBurst(f, n0, age, speed, fall, life, size, seed, colA, colB) {
+      const n = Math.min(512, count(n0));
+      if (n === 0 || size <= 0 || life <= 0 || age < 0 || (clear(colA) && clear(colB))) return;
+      for (let i = 0; i < n; i++) {
+        const s = F(F(seed) + F(i * F(4.71)));
+        const li = life * (0.7 + 0.6 * hash(s + F(0.9))), k = age / li;
+        if (k >= 1) continue;
+        const a = hash(s) * TAU, up = 0.15 + 0.85 * hash(s + F(1.3)), v = speed * (0.5 + 0.9 * hash(s + F(2.1)));
+        const d = v * (1 - Math.exp(-age * 0.12)) / 0.12;
+        const ph = hash(s + F(3.7)) * TAU, sw = size * 0.8 * Math.min(1, age * 0.05);
+        const px = Math.cos(a) * d + sw * Math.sin(age * 0.09 + ph);
+        const pz = Math.sin(a) * d + sw * Math.cos(age * 0.07 + ph * 1.3);
+        const y = up * d * 0.6 - fall * age;
+        const th = a + ph + age * 0.05 * (0.5 + hash(s + F(4.4))), fi = age * 0.08 + ph * 2;
+        const ct = Math.cos(th), st = Math.sin(th), cf = Math.cos(fi), sf = Math.sin(fi);
+        const sz = size * (0.6 + 0.6 * hash(s + F(5.9))) * 0.5, nw = sz * 0.28;
+        const ux = ct * sz, uz = st * sz;
+        const vx = -st * cf * nw, vy = sf * nw, vz = ct * cf * nw;
+        const col = fadeArgb(lerpArgb(colA, colB, hash(s + F(6.6))), Math.min(1, (1 - k) * 3));
+        if (clear(col)) continue;
+        const quill = fadeArgb(col, 0.6);
+        f.p3(px + ux, y, pz + uz, this.pa);
+        f.p3(px + vx + ux * 0.15, y + vy, pz + vz + uz * 0.15, this.pb);
+        f.p3(px - ux * 0.8, y, pz - uz * 0.8, this.pc);
+        f.p3(px - vx + ux * 0.15, y - vy, pz - vz + uz * 0.15, this.pd);
+        this.quad(this.pa, col, this.pb, col, this.pc, quill, this.pd, col);
+      }
+    }
+
+    pillar(f, r, h, core, flicker, colBase, colTop) {
+      if (r <= 0 || h <= 0 || (clear(colBase) && clear(colTop))) return;
+      const p = [0, 0, 0], q = [0, 0, 0], t = this.t;
+      let pw = 0, pcol = 0;
+      for (let j = 0; j <= 12; j++) {
+        const k = j / 12;
+        f.p3(0, h * k, 0, p);
+        const ws = r * f.scale * (1 - 0.55 * k) * (1 + flicker * 0.2 * Math.sin(t * 0.21 + k * 5));
+        const col = lerpArgb(colBase, colTop, k);
+        if (j > 0) {
+          this.softStrip(q[0], q[1], q[2], p[0], p[1], p[2], pw, ws, pcol, col);
+          if (core > 0) this.softStrip(q[0], q[1], q[2], p[0], p[1], p[2], pw * core, ws * core, pcol, col);
+        }
+        q[0] = p[0]; q[1] = p[1]; q[2] = p[2];
+        pw = ws; pcol = col;
+      }
+    }
+
+    softStrip(ax, ay, az, bx, by, bz, wa, wb, ca, cb) {
+      const dx = bx - ax, dy = by - ay, dz = bz - az;
+      const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5, mz = (az + bz) * 0.5;
+      const tx = this.cx - mx, ty = this.cy - my, tz = this.cz - mz;
+      let sx = dy * tz - dz * ty, sy = dz * tx - dx * tz, sz = dx * ty - dy * tx;
+      const l = Math.sqrt(sx * sx + sy * sy + sz * sz);
+      if (l < 1.0e-7) return;
+      sx /= l; sy /= l; sz /= l;
+      const ea = fadeArgb(ca, 0), eb = fadeArgb(cb, 0);
+      const pa = this.pa, pb = this.pb, pc = this.pc, pd = this.pd;
+      for (let side = -1; side <= 1; side += 2) {
+        pa[0] = ax; pa[1] = ay; pa[2] = az;
+        pb[0] = bx; pb[1] = by; pb[2] = bz;
+        pc[0] = bx + sx * wb * side; pc[1] = by + sy * wb * side; pc[2] = bz + sz * wb * side;
+        pd[0] = ax + sx * wa * side; pd[1] = ay + sy * wa * side; pd[2] = az + sz * wa * side;
+        this.quad(pa, ca, pb, cb, pc, eb, pd, ea);
+      }
+    }
+
+    shockwave(f, r, height, age, life, w, colSurface, colRing) {
+      if (r <= 0 || life <= 0 || age < 0 || age >= life) return;
+      const k = age / life, e = 1 - (1 - k) * (1 - k), rr = r * e, fade = 1 - k;
+      if (rr <= 1.0e-4) return;
+      if (!clear(colSurface) && height > 0) {
+        const segs = 32, rows = 6;
+        for (let j = 0; j < rows; j++) {
+          const f0 = j / rows, f1 = (j + 1) / rows;
+          const p0 = f0 * PI * 0.5, p1 = f1 * PI * 0.5;
+          const c0 = Math.cos(p0), s0 = Math.sin(p0), c1 = Math.cos(p1), s1 = Math.sin(p1);
+          const col0 = fadeArgb(colSurface, fade * (1 - f0 * 0.85)), col1 = fadeArgb(colSurface, fade * (1 - f1 * 0.85));
+          for (let i = 0; i < segs; i++) {
+            const a0 = TAU * i / segs, a1 = TAU * (i + 1) / segs;
+            const ca0 = Math.cos(a0), sa0 = Math.sin(a0), ca1 = Math.cos(a1), sa1 = Math.sin(a1);
+            f.p3(ca0 * rr * c0, rr * height * s0, sa0 * rr * c0, this.pa);
+            f.p3(ca1 * rr * c0, rr * height * s0, sa1 * rr * c0, this.pb);
+            f.p3(ca1 * rr * c1, rr * height * s1, sa1 * rr * c1, this.pc);
+            f.p3(ca0 * rr * c1, rr * height * s1, sa0 * rr * c1, this.pd);
+            this.quad(this.pa, col0, this.pb, col0, this.pc, col1, this.pd, col1);
+          }
+        }
+      }
+      if (w > 0 && !clear(colRing)) {
+        const col = fadeArgb(colRing, fade);
+        this.ring(f, rr, w * (1 - k * 0.5), 0, 360, 64, 1, col, col);
+      }
+    }
+
+    sigil(f, r, strokes, draw, w, seed, colLine, colPen) {
+      const n = Math.min(64, count(strokes));
+      if (n === 0 || r <= 0 || w <= 0 || draw <= 0) return;
+      const shown = n * saturate(draw);
+      let prev = Math.floor(hash(seed + F(0.31)) * 17) % 17;
+      let px = sigilNodeX(prev, r), py = sigilNodeY(prev, r);
+      const p = [0, 0, 0];
+      for (let i = 0; i < n && i < shown; i++) {
+        let next = Math.floor(hash(F(F(seed) + F(i * F(1.37))) + F(0.77)) * 17) % 17;
+        if (next === prev) next = (next + 5) % 17;
+        const nx = sigilNodeX(next, r), ny = sigilNodeY(next, r);
+        const k = Math.min(1, shown - i);
+        const ex = px + (nx - px) * k, ey = py + (ny - py) * k;
+        const c0 = shown - i < 2 ? lerpArgb(colLine, colPen, Math.max(0, 1 - (shown - i - 1))) : colLine;
+        const c1 = shown - i < 1.5 ? colPen : colLine;
+        this.flat(f, px, py, ex, ey, w, w, c0, c1);
+        if (k < 1 || i === n - 1) {
+          f.p(ex, ey, p);
+          this.sprite(p[0], p[1], p[2], w * 2.5 * f.scale, fadeArgb(colPen, k < 1 ? 1 : 0.6));
+        }
+        px = nx; py = ny; prev = next;
+      }
+    }
+
+    embers(f, n0, r, h, speed, size, sway, seed, colA, colB) {
+      const n = Math.min(512, count(n0));
+      if (n === 0 || h <= 0 || size <= 0 || (clear(colA) && clear(colB))) return;
+      const p = [0, 0, 0], t = this.t;
+      for (let i = 0; i < n; i++) {
+        const s = F(F(seed) + F(i * F(3.31)));
+        const k = fract(t * speed * (0.6 + 0.8 * hash(s + F(0.5))) / h + hash(s));
+        const a = hash(s + F(1.1)) * TAU, rr = r * sqrt(hash(s + F(2.3))), ph = hash(s + F(3.7)) * TAU;
+        const px = Math.cos(a) * rr + sway * k * Math.sin(t * 0.06 + ph);
+        const pz = Math.sin(a) * rr + sway * k * Math.cos(t * 0.05 + ph * 1.7);
+        const tw = 0.65 + 0.35 * Math.sin(t * 0.5 + ph * 3);
+        const col = fadeArgb(lerpArgb(colA, colB, k), Math.min(1, (1 - k) * 2) * Math.min(1, k * 8) * tw);
+        if (clear(col)) continue;
+        f.p3(px, k * h, pz, p);
+        this.sprite(p[0], p[1], p[2], size * 0.5 * f.scale * (1 - 0.6 * k) * (0.6 + 0.6 * hash(s + F(5.1))), col);
       }
     }
 

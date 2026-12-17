@@ -393,14 +393,55 @@
   function buildAddMenu() {
     const menu = $('addMenu');
     menu.textContent = '';
+    const search = el('input', { class: 'msearch', placeholder: 'Search layers…  (Enter adds the first)', spellcheck: 'false' });
+    const none = el('div', { class: 'mnone', text: 'No layer matches', hidden: true });
+    const list = el('div', { class: 'mlist' });
+    const items = [];
     M.GROUPS.forEach((g) => {
-      menu.append(el('div', { class: 'mgroup', text: g }));
+      const head = el('div', { class: 'mgroup', text: g });
+      list.append(head);
       Object.entries(M.TYPES).filter(([, d]) => d.group === g).forEach(([type, d]) => {
-        menu.append(el('div', { class: 'mitem', onclick: () => { menu.hidden = true; addLayer(type); } },
+        const item = el('div', { class: 'mitem', onclick: () => { menu.hidden = true; addLayer(type); } },
           el('span', { class: 'mi', text: d.icon }),
-          el('div', null, el('div', { class: 'mt', text: d.label }), el('div', { class: 'md', text: d.desc }))));
+          el('div', null, el('div', { class: 'mt', text: d.label }), el('div', { class: 'md', text: d.desc })));
+        // the label counts most: a match there lists first
+        item.dataset.title = `${d.label} ${type}`.toLowerCase();
+        item.dataset.text = `${d.label} ${type} ${g} ${d.desc}`.toLowerCase();
+        items.push({ item, head, type });
+        list.append(item);
       });
     });
+    const filter = () => {
+      const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const heads = new Set();
+      let first = null, firstTitle = null;
+      items.forEach((x) => {
+        const show = words.every((w) => x.item.dataset.text.includes(w));
+        x.item.hidden = !show;
+        x.item.classList.remove('first');
+        if (!show) return;
+        heads.add(x.head);
+        if (!first) first = x;
+        if (!firstTitle && words.length && words.every((w) => x.item.dataset.title.includes(w))) firstTitle = x;
+      });
+      items.forEach((x) => { x.head.hidden = !heads.has(x.head); });
+      const pick = firstTitle || first;
+      if (pick && words.length) pick.item.classList.add('first');
+      none.hidden = !!first;
+      return pick;
+    };
+    search.addEventListener('input', filter);
+    search.addEventListener('keydown', (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Enter') {
+        const pick = filter();
+        if (pick) { menu.hidden = true; addLayer(pick.type); }
+      } else if (ev.key === 'Escape') {
+        if (search.value) { search.value = ''; filter(); } else menu.hidden = true;
+      }
+    });
+    menu.append(search, none, list);
+    menu.openSearch = () => { search.value = ''; filter(); setTimeout(() => search.focus(), 0); };
   }
 
   function describeErr(e) {
@@ -2196,7 +2237,7 @@
       domes, curves… You design them here with a live preview, then export a Java class that draws exactly the same thing in game.</p>
       <h3>Quick start</h3>
       <ol>
-        <li><b>New…</b> - pick a template, or add shapes with <b>+ Add</b>. Each layer is one shape.</li>
+        <li><b>New…</b> - pick a template, or add shapes with <b>+ Add</b> (type to search the layer types; Enter adds the first match). Each layer is one shape.</li>
         <li>Select a layer and change it on the right. Every number is an expression: <code>2</code>, <code>t * 3</code>,
           <code>easeOut(linear(0, 20, t)) * 4</code>. <code>t</code> is the time in ticks (20 per second).</li>
         <li>Drag a field's label sideways to nudge a number. <b>▾</b> next to a field lists common expressions.</li>
@@ -2315,6 +2356,7 @@
     $('btnAddLayer').addEventListener('click', (ev) => {
       ev.stopPropagation();
       $('addMenu').hidden = !$('addMenu').hidden;
+      if (!$('addMenu').hidden && $('addMenu').openSearch) $('addMenu').openSearch();
     });
     document.addEventListener('pointerdown', (ev) => {
       if (!ev.target.closest('#addMenu, #btnAddLayer')) $('addMenu').hidden = true;
