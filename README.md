@@ -30,7 +30,7 @@ Work also autosaves in the browser, and **Save** writes a `.vfx.json`.
 
 | | |
 |---|---|
-| **Layer** | One primitive. Shapes: ring, disc, polygon, panel, stroke, sparkle, glow, rays/starburst, spiral, wave ring, grid, crescent/slash, filled star, ground cracks. Glyphs: rune, rune circle, rune band, magic circle, eye, brackets. 3D: line, curve, lightning, curtain, dome, prism/tower, orb, tube/cone, helix, crystal shards. Particles: motes, sparks (thrown, with gravity and drag), smoke puffs. |
+| **Layer** | One primitive. Shapes: ring, disc, polygon, panel, stroke, sparkle, glow, rays/starburst, spiral, wave ring, grid, crescent/slash, filled star, ground cracks, ripples, wings. Glyphs: rune, rune circle, rune band, magic circle, eye, brackets, clock dial. 3D: line, curve, lightning, curtain, dome, prism/tower, orb, tube/cone, helix, crystal shards, motion trail, chain, tendrils, vortex, orbits. Particles: motes, sparks (thrown, with gravity and drag), smoke puffs, falling petals. |
 | **Light / Ink** | Light layers are additive (glows; they can't darken). Ink layers use normal blending (shadows, smoke). Ink is always drawn before light. |
 | **Repeat** | Copies of a layer. Each copy has `i` (0…n-1) and `n`: `spin = i * 360 / n` spreads them round a circle; `hash(seed + i)` varies them. |
 | **Anchor** | Origin (feet / play position), chest, eyes, top of head, hand, or the end point. |
@@ -43,7 +43,10 @@ Work also autosaves in the browser, and **Save** writes a `.vfx.json`.
 | **Orbit** | Moves a layer round its anchor on a flat circle (radius, angle) without touching its orientation. |
 | **Whole effect** | One size and one opacity for everything (handy with a param). |
 | **Sounds** | Any sound id at a tick, optionally repeating; played at the effect for everyone nearby. ♪ marks in the Tracks. |
-| **Screen** | Camera shake and a screen tint for players near the effect, both expressions over time with a fall-off radius (client-side, `VfxScreenFx`). |
+| **Screen** | Camera shake, a screen tint and a vignette for players near the effect, all expressions over time with a fall-off radius (client-side, `VfxScreenFx`). |
+| **Screen text** | Titles with an optional subtitle on the screens of players near the effect, at a tick for a number of ticks (top / middle / bottom, size, colour; lang keys work). Bars in the Tracks. |
+| **Play effects** | Starts other registered effects (by EffectIds number) at ticks, optionally repeating, at an offset or on the same entity: combine studio effects with hand-written ones. ▶ marks in the Tracks. |
+| **Motion trail** | A layer that draws a ribbon through where its point was over the last ticks. In game `VfxEffect` records the origin every tick; the preview uses **Entity moves**. Nothing shows while the entity stands still. |
 
 ## Cutscenes
 
@@ -59,6 +62,9 @@ Effect tabs (layers, sounds, shake, tint) plays at the place it is played, or on
 - **Who sees it**: only the player it is played on, every player within a radius (max 512 blocks), or the whole dimension.
 - **While watching**: skippable (hold Sneak) or forced, invulnerable or not, HUD hidden, letterbox, fade in / out.
 - **Captions**: subtitle lines at ticks (a lang key works too).
+- **Commands**: server commands at ticks (`summon`, `setblock`, `give`, `tp`…), run with op level 2 once per showing, even if
+  viewers skip: as the server at the play position, as the player it is played on, or once per viewer (`@s` = them). They
+  stay on the server (not sent to clients). ⌘ marks in the Tracks; the preview lists them as their tick passes.
 
 Export writes the effect class (only if the cutscene draws or plays anything) and `data/lotmcraft/cutscenes/<id>.json`, which
 carries the design, so **Open…** on it brings the cutscene back. In game: `/cutscene play <id> [players] [subject|radius|dimension] [radius]`,
@@ -90,7 +96,7 @@ src/main/java/de/jakob/lotm/rendering/vfxkit/
   VfxCanvas, VfxFrame          the drawing primitives, layer styles (glow, dash, wobble…) and placement maths
   VfxMath                      the expression functions (static-imported by exported classes)
   VfxRenderTypes               the blend / additive render types, plus x-ray copies without depth test
-  VfxScreenFx                  client camera shake, screen tint and sounds fired by effects
+  VfxScreenFx                  client camera shake, screen tint, vignette, screen text and sounds fired by effects
 command/VfxCommand             /vfx play|at|path|stop for testing effects by id
 
 src/main/java/de/jakob/lotm/cutscene/
@@ -130,6 +136,7 @@ node vfx-studio/cli.js templates <outDir> [package]       # every template as Ja
 - **●** records one play-through as a WebM video; **PNG** saves a still. **Blips** beep when sounds fire.
 - Skies: night, dusk, day, cave, nether, end or a custom colour; the ground and grid can be hidden.
 - **Ctrl+C / Ctrl+V** copy and paste layers, also between effects or browser tabs. **Theme** recolours the palette.
+- **Library…** keeps any number of designs in the browser (localStorage) with a thumbnail each: open, copy, download, delete.
 
 ## Tips
 

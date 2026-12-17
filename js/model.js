@@ -304,6 +304,91 @@
       defaults: { blend: 'blend', alpha: 'fade(3, 10) * 0.85' },
       call: (a) => `c.shards(f, ${a.count}, ${a.radius}, ${a.length}, ${a.width}, ${a.spread}, ${a.rotation}, ${a.shardSeed}, ${a.c1}, ${a.c2})`,
     },
+    trail: {
+      label: 'Motion trail', icon: '➶', group: '3D',
+      desc: 'A ribbon through where the layer\'s point was over the last ticks: dashes, leaps, fast swings. It only shows while ' +
+        'the entity moves - try Motion in the Preview panel.',
+      props: [P('length', 'Length (ticks)', '10', 'expr', 'how far back the trail reaches'), P('samples', 'Samples', '24', 'int'),
+        P('width', 'Width', '0.5'), P('taper', 'Taper', '1', 'expr', '0 = even width, 1 = thins to a point')],
+      colors: [['Head colour'], ['Tail colour', true, '', '0']],
+      defaults: { anchor: 'chest', alpha: 'fade(3, 10) * 0.7' },
+      call: (a) => `c.trail(f, ${a.length}, ${a.samples}, ${a.width}, ${a.taper}, ${a.c1}, ${a.c2})`,
+    },
+    chain: {
+      label: 'Chain', icon: '⛓', group: '3D',
+      desc: 'A chain of links between two points, sagging in the middle: bindings, seals, anchors, prisoners.',
+      props: [P('x0', 'From x', '-2'), P('y0', 'From y', '2'), P('z0', 'From z', '0'),
+        P('x1', 'To x', '2'), P('y1', 'To y', '2'), P('z1', 'To z', '0'), P('links', 'Links', '14', 'int'),
+        P('width', 'Thickness', '0.035'), P('sag', 'Sag', '0.4', 'expr', 'how far the middle hangs down'),
+        P('rotation', 'Rotation °', '0', 'deg', 'turns every link round the chain')],
+      colors: [['Start colour'], ['End colour', true]],
+      call: (a) => `c.chain(f, ${a.x0}, ${a.y0}, ${a.z0}, ${a.x1}, ${a.y1}, ${a.z1}, ${a.links}, ${a.width}, ${a.sag}, ${a.rotation}, ${a.c1}, ${a.c2})`,
+    },
+    petals: {
+      label: 'Falling petals', icon: '❀', group: 'Particles',
+      desc: 'Petals, leaves, feathers or ash drifting down and tumbling. Negative fall makes them rise.',
+      props: [P('count', 'Count', '40', 'int'), P('radius', 'Radius', '3'), P('height', 'Height', '4'),
+        P('fall', 'Fall', '0.03', 'expr', 'blocks per tick; negative rises'), P('size', 'Size', '0.18'),
+        P('sway', 'Sway', '0.4', 'expr', 'blocks they drift sideways'), P('petalSeed', 'Seed', 'seed', 'seed')],
+      colors: [['Colour'], ['Second colour', true, 'core']],
+      defaults: { blend: 'blend', alpha: 'fade(10, 15)' },
+      call: (a) => `c.petals(f, ${a.count}, ${a.radius}, ${a.height}, ${a.fall}, ${a.size}, ${a.sway}, ${a.petalSeed}, ${a.c1}, ${a.c2})`,
+    },
+    ripples: {
+      label: 'Ripples', icon: '◎', group: 'Shapes',
+      desc: 'Rings spreading from the centre and fading, one after another: water, ground pulses, sonar, a heartbeat.',
+      props: [P('count', 'Rings', '4', 'int', 'how many are spreading at once'), P('radius', 'Radius', '3'),
+        P('period', 'Period (ticks)', '40', 'expr', 'how long one ring takes to reach the radius'),
+        P('width', 'Width', '0.08'), P('soft', 'Softness', '0.6')],
+      colors: [['Colour (new ring)'], ['Colour (dying ring)', true]],
+      defaults: { y: '0.02' },
+      call: (a) => `c.ripples(f, ${a.count}, ${a.radius}, ${a.period}, ${a.width}, ${a.soft}, ${a.c1}, ${a.c2})`,
+    },
+    tendrils: {
+      label: 'Tendrils', icon: '⺌', group: '3D',
+      desc: 'Tapering tendrils rising from a circle and curling inward, swaying: roots, tentacles, grasping shadow, vines.',
+      props: [P('count', 'Count', '7', 'int'), P('radius', 'Radius', '1.2'), P('height', 'Height', '3 * easeOut(linear(0, 20, t))'),
+        P('curl', 'Curl (turns)', '0.35'), P('sway', 'Sway', '0.5'), P('width', 'Width', '0.16'), P('tendrilSeed', 'Seed', 'seed', 'seed')],
+      colors: [['Root colour'], ['Tip colour', true, '', '0.2']],
+      defaults: { blend: 'blend', color: 'ink', alpha: 'fade(5, 15) * 0.9' },
+      call: (a) => `c.tendrils(f, ${a.count}, ${a.radius}, ${a.height}, ${a.curl}, ${a.sway}, ${a.width}, ${a.tendrilSeed}, ${a.c1}, ${a.c2})`,
+    },
+    vortex: {
+      label: 'Vortex', icon: '🌀', group: '3D',
+      desc: 'A twisting funnel of streaks, narrow at the foot and wide at the top, with bright bands running up it: whirlwinds, drains, summoning.',
+      props: [P('strands', 'Strands', '8', 'int'), P('r0', 'Bottom radius', '0.4'), P('r1', 'Top radius', '2.2'), P('height', 'Height', '4'),
+        P('twist', 'Twist (turns)', '1.2'), P('spinRate', 'Spin °/tick', '6'), P('flow', 'Flow', '0.04', 'expr', 'bands per tick running up; 0 = even'),
+        P('width', 'Width', '0.05')],
+      colors: [['Bottom colour'], ['Top colour', true, '', '0.2']],
+      call: (a) => `c.vortex(f, ${a.strands}, ${a.r0}, ${a.r1}, ${a.height}, ${a.twist}, ${a.spinRate}, ${a.flow}, ${a.width}, ${a.c1}, ${a.c2})`,
+    },
+    dial: {
+      label: 'Clock dial', icon: '🕰', group: 'Glyphs',
+      desc: 'A clock face: double rim, marks and two hands. Turn the hands with t for time slowing, racing or running back.',
+      props: [P('radius', 'Radius', '1.6'), P('marks', 'Marks', '12', 'int'), P('hand1', 'Short hand °', 't * 0.5', 'deg'),
+        P('hand2', 'Long hand °', 't * 6', 'deg'), P('width', 'Line width', '0.035')],
+      colors: [['Face colour'], ['Hands colour', true, 'core']],
+      defaults: { orient: 'billboard', anchor: 'top', y: '1.4' },
+      call: (a) => `c.dial(f, ${a.radius}, ${a.marks}, ${a.hand1}, ${a.hand2}, ${a.width}, ${a.c1}, ${a.c2})`,
+    },
+    orbits: {
+      label: 'Orbits', icon: '⚛', group: '3D',
+      desc: 'Bodies circling the centre on tilted orbits, with the orbits drawn faintly: atoms, planets, satellites of power.',
+      props: [P('count', 'Bodies', '5', 'int'), P('radius', 'Radius', '1.6'), P('orbitTilt', 'Tilt °', '35', 'deg', 'how far the orbits lean'),
+        P('speed', 'Speed °/tick', '4'), P('size', 'Body size', '0.14'), P('orbitSeed', 'Seed', 'seed', 'seed')],
+      colors: [['Body colour'], ['Orbit colour', true, '', '0.25']],
+      defaults: { anchor: 'chest' },
+      call: (a) => `c.orbits(f, ${a.count}, ${a.radius}, ${a.orbitTilt}, ${a.speed}, ${a.size}, ${a.orbitSeed}, ${a.c1}, ${a.c2})`,
+    },
+    wings: {
+      label: 'Wings', icon: '𓆩', group: 'Shapes',
+      desc: 'A pair of feathered wings in the layer\'s plane. Animate the flap to beat them. Behind an entity: Facing orientation, z -0.25.',
+      props: [P('span', 'Span', '2'), P('feathers', 'Feathers', '11', 'int'), P('flap', 'Flap °', '15 + 15 * sin(t * 0.2)', 'deg'),
+        P('width', 'Feather width', '0.12')],
+      colors: [['Root colour'], ['Tip colour', true, '', '0.3']],
+      defaults: { anchor: 'chest', orient: 'facing', facing: true, y: '0.2', z: '-0.25', alpha: 'fade(8, 10) * 0.85' },
+      call: (a) => `c.wings(f, ${a.span}, ${a.feathers}, ${a.flap}, ${a.width}, ${a.c1}, ${a.c2})`,
+    },
     sparks: {
       label: 'Sparks', icon: '✳', group: 'Particles',
       desc: 'A burst of streaking sparks with speed, drag and gravity. Age is the time since the burst: mod(t, 20) repeats it.',
@@ -411,6 +496,10 @@
       sounds: [],
       shakeAmt: '0', shakeRadius: '24',
       flashColor: 'core', flashAlpha: '0', flashRadius: '24',
+      // vignette: darkened (or tinted) screen edges for viewers nearby
+      vigColor: 'ink', vigAlpha: '0', vigRadius: '24',
+      // screen text (titles) and other effects played from this one
+      texts: [], spawns: [],
       // cutscene: a camera path and who watches it (off = a plain effect)
       cutscene: newCutscene(),
     };
@@ -429,8 +518,28 @@
       skippable: true, invulnerable: true,
       hideHud: true, bars: true, fadeIn: 10, fadeOut: 10,
       turnWithYaw: true, lookAt: false, smooth: true,
-      keys: [], captions: [],
+      keys: [], captions: [], commands: [],
     };
+  }
+
+  const COMMAND_AS = [
+    ['server', 'The server, at the cutscene'],
+    ['subject', 'The player it is played on'],
+    ['viewers', 'Each player watching'],
+  ];
+
+  function newCommand(t) {
+    return { t: Math.round(t || 0), cmd: 'say The cutscene reached this tick', as: 'server' };
+  }
+
+  const TEXT_POS = [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']];
+
+  function newText(tick) {
+    return { title: 'Title text', sub: '', tick: String(Math.round(tick || 0)), len: '60', color: 'core', alpha: '1', pos: 'middle', size: '2', radius: '0' };
+  }
+
+  function newSpawn(tick) {
+    return { id: '0', tick: String(Math.round(tick || 0)), every: '0', x: '0', y: '0', z: '0', duration: '0', follow: true };
   }
 
   function newCaption(t) {
@@ -460,7 +569,20 @@
       id: String(x.id || ''), tick: String(x.tick ?? '0'), volume: String(x.volume ?? '1'),
       pitch: String(x.pitch ?? '1'), every: String(x.every ?? '0'),
     }));
-    ['gSize', 'gOpacity', 'shakeAmt', 'shakeRadius', 'flashAlpha', 'flashRadius', 'flashColor'].forEach((k) => { e[k] = String(e[k]); });
+    ['gSize', 'gOpacity', 'shakeAmt', 'shakeRadius', 'flashAlpha', 'flashRadius', 'flashColor', 'vigColor', 'vigAlpha', 'vigRadius']
+      .forEach((k) => { e[k] = String(e[k]); });
+    e.texts = (e.texts || []).map((x) => {
+      const o = Object.assign(newText(0), x);
+      ['title', 'sub', 'tick', 'len', 'color', 'alpha', 'size', 'radius'].forEach((k) => { o[k] = String(o[k] ?? ''); });
+      if (!TEXT_POS.some((p) => p[0] === o.pos)) o.pos = 'middle';
+      return o;
+    });
+    e.spawns = (e.spawns || []).map((x) => {
+      const o = Object.assign(newSpawn(0), x);
+      ['id', 'tick', 'every', 'x', 'y', 'z', 'duration'].forEach((k) => { o[k] = String(o[k] ?? '0'); });
+      o.follow = !!o.follow;
+      return o;
+    });
     e.layers = (e.layers || []).filter((l) => TYPES[l.type]).map((l) => {
       const src = Object.assign({}, l);
       // version 1 runeBand used "y" for both its height and the layer's placement
@@ -484,6 +606,9 @@
       return o;
     });
     cs.captions = (cs.captions || []).map((c) => ({ t: Number(c.t) || 0, len: Number(c.len ?? 60) || 0, text: String(c.text ?? '') }));
+    cs.commands = (cs.commands || []).map((c) => ({
+      t: Number(c.t) || 0, cmd: String(c.cmd ?? ''), as: COMMAND_AS.some((a) => a[0] === c.as) ? c.as : 'server',
+    }));
     e.cutscene = cs;
     e.duration = Math.max(1, Math.round(Number(e.duration) || 60));
     e.idNumber = Math.max(0, Math.round(Number(e.idNumber) || 0));
@@ -506,5 +631,6 @@
     ANCHORS, ORIENTS, ANCHOR_JAVA, ORIENT_JAVA, TYPES, GROUPS, PRESETS,
     uid, newLayer, newEffect, newSound, normalize, className, constName,
     AUDIENCES, newCutscene, newCaption, cutsceneId,
+    COMMAND_AS, newCommand, TEXT_POS, newText, newSpawn,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

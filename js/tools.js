@@ -76,6 +76,49 @@
         body.append(el('div', { class: 'trk-row' }, el('div', { class: 'trk-label', text: '♪ Sounds', onclick: () => ctx.focusSound(0) }), lane));
       }
 
+      // screen text: bars like captions
+      if (e.texts.length) {
+        const lane = el('div', { class: 'trk-lane' });
+        e.texts.forEach((tx, idx) => {
+          const tick = num(tx.tick), len = num(tx.len);
+          const focus = () => ctx.focusRow('effect', 'texts', `[data-text="${idx}"]`);
+          if (tick === null || len === null) {
+            lane.append(el('span', { class: 'trk-note', text: `Ⓣ ${tx.title || tx.sub}: tick or length is an expression`, onclick: focus }));
+            return;
+          }
+          const label = tx.title || tx.sub;
+          const bar = el('span', { class: 'trk-cap stx', text: label, title: `"${label}" t ${fmt(tick)} for ${fmt(len)} - drag to move, click to edit` });
+          bar.style.left = `${(tick / end) * 100}%`;
+          bar.style.width = `${Math.max(0.4, (Math.min(len, end - tick) / end) * 100)}%`;
+          dragMarker(bar, lane, end, tick, (v) => { tx.tick = String(v); }, focus);
+          lane.append(bar);
+        });
+        laneScrub(lane, end);
+        body.append(el('div', { class: 'trk-row' }, el('div', { class: 'trk-label', text: 'Ⓣ Screen text', onclick: () => ctx.focusRow('effect', 'texts', '[data-text="0"]') }), lane));
+      }
+
+      // other effects played from this one
+      if (e.spawns.length) {
+        const lane = el('div', { class: 'trk-lane' });
+        e.spawns.forEach((sp, idx) => {
+          const tick = num(sp.tick), every = num(sp.every);
+          const focus = () => ctx.focusRow('effect', 'spawns', `[data-spawn="${idx}"]`);
+          if (tick === null) { lane.append(el('span', { class: 'trk-note', text: `▶ ${sp.id}: tick is an expression`, onclick: focus })); return; }
+          const at = [tick];
+          if (every && every > 0) for (let k = tick + every; k <= end && at.length < 60; k += every) at.push(k);
+          at.forEach((tk, j) => {
+            const mk = el('span', {
+              class: 'trk-sound spawn' + (j ? ' rep' : ''), style: `left:${(tk / end) * 100}%`, text: '▶',
+              title: `effect ${sp.id} at t ${fmt(tk)}${j ? ' (repeat)' : ' - drag to move, click to edit'}`,
+            });
+            if (!j) dragMarker(mk, lane, end, tick, (v) => { sp.tick = String(v); }, focus);
+            lane.append(mk);
+          });
+        });
+        laneScrub(lane, end);
+        body.append(el('div', { class: 'trk-row' }, el('div', { class: 'trk-label', text: '▶ Effects', onclick: () => ctx.focusRow('effect', 'spawns', '[data-spawn="0"]') }), lane));
+      }
+
       // cutscene: camera keys and captions
       if (ctx.isCut()) {
         const cs = e.cutscene;
@@ -101,6 +144,20 @@
           });
           laneScrub(cl, end);
           body.append(el('div', { class: 'trk-row' }, el('div', { class: 'trk-label', text: '❝ Captions' }), cl));
+        }
+        if (cs.commands.length) {
+          const ml = el('div', { class: 'trk-lane' });
+          cs.commands.forEach((c, idx) => {
+            const focus = () => ctx.focusRow('cutscene', null, `[data-command="${idx}"]`);
+            const mk = el('span', {
+              class: 'trk-sound cmd', style: `left:${(c.t / end) * 100}%`, text: '⌘',
+              title: `/${String(c.cmd).replace(/^\//, '')} at t ${fmt(c.t)} - drag to move, click to edit`,
+            });
+            dragMarker(mk, ml, end, c.t, (v) => { c.t = v; }, focus);
+            ml.append(mk);
+          });
+          laneScrub(ml, end);
+          body.append(el('div', { class: 'trk-row' }, el('div', { class: 'trk-label', text: '⌘ Commands', onclick: () => ctx.focusRow('cutscene', null, '[data-command="0"]') }), ml));
         }
       }
 

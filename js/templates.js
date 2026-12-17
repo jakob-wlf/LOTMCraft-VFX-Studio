@@ -451,6 +451,74 @@
         return M.normalize(e);
       },
     },
+    {
+      id: 'angel_wings', title: 'Wings of light', blurb: 'Feathered wings unfold behind the caster and beat slowly; feathers drift down, a halo turns, a title names the power.',
+      make: () => effect({
+        name: 'WingsOfLight', duration: 120, description: 'Wings of light unfold behind the caster.',
+        palette: [{ name: 'main', hex: '#ffe6a8' }, CORE, INK],
+        vars: [{ name: 'open', expr: 'easeOutBack(linear(0, 25, t))' }, { name: 'a', expr: 'fade(8, 20)' }],
+        sounds: [{ id: 'minecraft:block.beacon.activate', tick: '0', volume: '1', pitch: '1.6', every: '0' },
+          { id: 'minecraft:entity.phantom.flap', tick: '20', volume: '0.7', pitch: '1.4', every: '22' }],
+        texts: [{ title: 'Wings of Light', sub: 'The Sun answers', tick: '12', len: '70', color: 'main', alpha: '1', pos: 'top', size: '2.5', radius: '24' }],
+        vigColor: 'main', vigAlpha: '0.25 * a * (1 - smooth(40, 100, t))', vigRadius: '16',
+      }, [
+        L('wings', 'Wings', { span: '2.2 * open', flap: '10 + 14 * sin(t * 0.28)', feathers: '12', width: '0.13', alpha: '0.85 * a', alpha2: '0.15 * a' }),
+        L('wings', 'Wing glow', { span: '2.2 * open', flap: '10 + 14 * sin(t * 0.28)', feathers: '12', width: '0.34', alpha: '0.18 * a', alpha2: '0', haloW: '0' }),
+        L('petals', 'Falling feathers', { blend: 'add', anchor: 'chest', y: '-1', radius: '2', height: '3', count: '24', fall: '0.02', size: '0.12', alpha: '0.7 * a', color2: 'core' }),
+        L('ring', 'Halo', { anchor: 'top', y: '0.35', radius: '0.32', width: '0.05', soft: '0.5', color: 'core', alpha: 'a', tilt: '-12', orient: 'ground' }),
+        L('glow', 'Back glow', { anchor: 'chest', facing: true, z: '-0.3', size: '1.4 * open', alpha: '0.3 * a' }),
+      ]),
+    },
+    {
+      id: 'time_stop', title: 'Time stands still', blurb: 'A clock face slows over the caster, ripples freeze in the air, the screen edges darken and the words appear.',
+      make: () => effect({
+        name: 'TimeStop', duration: 100, follow: false, description: 'Time stops round a point.',
+        palette: [{ name: 'main', hex: '#a9c6ff' }, CORE, INK],
+        vars: [{ name: 'a', expr: 'fade(10, 20)' }, { name: 'slow', expr: '1 - smooth(10, 60, t)' }],
+        sounds: [{ id: 'minecraft:block.bell.use', tick: '0', volume: '1', pitch: '0.6', every: '0' },
+          { id: 'minecraft:block.amethyst_block.resonate', tick: '30', volume: '1', pitch: '0.5', every: '0' }],
+        texts: [{ title: 'Time stands still', sub: '', tick: '20', len: '60', color: 'core', alpha: '0.9', pos: 'middle', size: '2', radius: '32' }],
+        vigColor: 'ink', vigAlpha: '0.55 * a', vigRadius: '32',
+        shakeAmt: '1.5 * (1 - smooth(0, 10, t))',
+      }, [
+        L('dial', 'Clock', { anchor: 'origin', y: '3.2', radius: '1.8', hand1: '40 + t * 4 * slow', hand2: '200 + t * 40 * slow', alpha: '0.85 * a', alpha2: 'a' }),
+        L('ripples', 'Frozen ripples', { radius: '6', period: '40 + 400 * (1 - slow)', count: '5', alpha: '0.6 * a', y: '0.04' }),
+        L('orbits', 'Stopped motes', { anchor: 'origin', y: '1.5', radius: '3', count: '9', speed: '3 * slow', size: '0.1', alpha: 'a', alpha2: '0.12 * a' }),
+        L('grid', 'Floor grid', { w: '10', h: '10', cellsX: '10', cellsY: '10', alpha: '0.2 * a', y: '0.03', fadeEdge: '0.9' }),
+      ]),
+    },
+    {
+      id: 'binding', title: 'Binding chains', blurb: 'Chains shoot in from four sides and lock onto the target while dark tendrils rise from the ground.',
+      make: () => effect({
+        name: 'Binding', duration: 80, description: 'Binds the entity with chains and grasping shadow.',
+        palette: [{ name: 'main', hex: '#c9b48a' }, CORE, INK],
+        vars: [{ name: 'k', expr: 'easeOut(linear(0, 10, t))' }, { name: 'a', expr: 'fade(3, 15)' }],
+        sounds: [{ id: 'minecraft:block.chain.place', tick: '0', volume: '1.2', pitch: '0.7', every: '0' },
+          { id: 'minecraft:block.anvil.land', tick: '10', volume: '0.4', pitch: '1.6', every: '0' }],
+        shakeAmt: '2 * (1 - smooth(8, 18, t)) * smooth(8, 10, t)',
+      }, [
+        L('chain', 'Chains', {
+          repeat: '4', anchor: 'chest', blend: 'blend', color: 'main', alpha: 'a',
+          x0: 'cos(i / n * TAU + 0.8) * 4', y0: '1.5', z0: 'sin(i / n * TAU + 0.8) * 4',
+          x1: 'cos(i / n * TAU + 0.8) * 4 * (1 - k) + cos(i / n * TAU + 0.8) * 0.35 * k', y1: '1.5 * (1 - k)', z1: 'sin(i / n * TAU + 0.8) * 4 * (1 - k) + sin(i / n * TAU + 0.8) * 0.35 * k',
+          links: '16', width: '0.045', sag: '0.3 * k', rotation: 'i * 45',
+        }),
+        L('tendrils', 'Grasping shadow', { radius: '1', height: '2 * easeOut(linear(5, 25, t))', count: '8', alpha: '0.85 * a', alpha2: '0.1 * a' }),
+        L('ripples', 'Seal', { color: 'main', radius: '1.6', period: '30', count: '3', alpha: '0.5 * a', y: '0.03' }),
+      ]),
+    },
+    {
+      id: 'dash_trail', title: 'Dash trail', blurb: 'A streak of light that follows the caster while they move, with sparks at the feet. Set Entity moves to see it.',
+      make: () => effect({
+        name: 'DashTrail', duration: 60, description: 'A light trail behind a moving entity.',
+        palette: [{ name: 'main', hex: '#7fd4ff' }, CORE, INK],
+      }, [
+        L('trail', 'Trail', { length: '12', width: '0.9', alpha: 'fade(2, 10) * 0.55', alpha2: '0' }),
+        L('trail', 'Core', { length: '8', width: '0.25', color: 'core', alpha: 'fade(2, 10) * 0.9', alpha2: '0' }),
+        L('trail', 'Feet', { anchor: 'origin', y: '0.1', length: '6', width: '0.4', alpha: 'fade(2, 10) * 0.4', alpha2: '0' }),
+        L('sparks', 'Kick-off sparks', { anchor: 'origin', count: '20', age: 'mod(t, 12)', speed: '0.2', spread: '160', alpha: '0.8' }),
+      ]),
+    },
   ];
 
   VFX.templates = TEMPLATES;

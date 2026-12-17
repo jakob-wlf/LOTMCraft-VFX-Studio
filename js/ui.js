@@ -5,7 +5,7 @@
   'use strict';
   const M = VFX.model, C = VFX.compiler, X = VFX.expr, TEMPLATES = VFX.templates, CAM = VFX.camera;
   const DEG = Math.PI / 180;
-  const STORE = 'vfx-studio.autosave.v1', PREFS = 'vfx-studio.prefs.v1';
+  const STORE = 'vfx-studio.autosave.v1', PREFS = 'vfx-studio.prefs.v1', LIBRARY = 'vfx-studio.library.v1';
   const $ = (id) => document.getElementById(id);
 
   /** Element builder: el('div', { class, text, onclick, ... }, ...children). */
@@ -406,9 +406,11 @@
     }
     if (e.where === 'param') return `Params: ${e.msg}`;
     if (e.where === 'sound') return `Sounds: ${e.msg}`;
+    if (e.where === 'text') return `Screen text: ${e.msg}`;
+    if (e.where === 'spawn') return `Play effects: ${e.msg}`;
     if (e.where === 'effect' && EFFECT_LABELS[e.key]) return `${EFFECT_LABELS[e.key]}: ${e.msg}`;
     if (e.where === 'var') return `Variables: ${e.msg}`;
-    if (e.where === 'cutscene' || e.where === 'key' || e.where === 'caption') return `Cutscene: ${e.msg}`;
+    if (['cutscene', 'key', 'caption', 'command'].includes(e.where)) return `Cutscene: ${e.msg}`;
     if (e.where === 'palette') return `Palette: ${e.msg}`;
     return e.msg;
   }
@@ -425,6 +427,7 @@
   const EFFECT_LABELS = {
     gSize: 'Size', gOpacity: 'Opacity', shakeAmt: 'Camera shake', shakeRadius: 'Shake radius',
     flashColor: 'Screen tint colour', flashAlpha: 'Screen tint', flashRadius: 'Tint radius',
+    vigColor: 'Vignette colour', vigAlpha: 'Vignette', vigRadius: 'Vignette radius',
   };
   function fieldLabel(l, key) {
     const p = M.TYPES[l.type].props.find((x) => x.key === key);
@@ -442,10 +445,16 @@
     });
   }
   function goToError(e) {
-    if (e.where === 'layer') { S.sel = e.id; S.tab = 'layer'; } else if (['cutscene', 'key', 'caption'].includes(e.where)) {
+    if (e.where === 'layer') { S.sel = e.id; S.tab = 'layer'; } else if (['cutscene', 'key', 'caption', 'command'].includes(e.where)) {
       S.tab = 'cutscene';
       if (e.where === 'key') S.selKey = e.id;
-    } else S.tab = 'effect';
+    } else {
+      S.tab = 'effect';
+      if (e.where === 'text') S.folds.texts = true;
+      if (e.where === 'spawn') S.folds.spawns = true;
+      if (e.where === 'sound') S.folds.sounds = true;
+      if (e.where === 'effect' && /^(shake|flash|vig)/.test(e.key)) S.folds.screen = true;
+    }
     renderLayers();
     renderInspector();
     const input = document.querySelector(`[data-ek="${CSS.escape(errKey(e.where, e.id, e.key))}"]`);
@@ -766,6 +775,16 @@
     ['gSize', 'gOpacity', 'shakeAmt', 'shakeRadius', 'flashAlpha', 'flashRadius'].forEach((k) => { S.effect[k] = String(S.effect[k]).replace(re, newName); });
   }
 
+  /** A select of the palette's colours (keeps an unknown name so the error shows). */
+  function paletteSelect(value, ek, set) {
+    const names = S.effect.palette.map((p) => p.name);
+    if (value && !names.includes(value)) names.push(value);
+    const sel = el('select', { 'data-ek': ek }, names.map((n) => el('option', { value: n, text: n })));
+    sel.value = value;
+    sel.addEventListener('change', () => set(sel.value));
+    return sel;
+  }
+
   function effectInspector(box) {
     const e = S.effect;
     box.append(section('Effect',
@@ -813,18 +832,76 @@
       onclick: (ev) => { ev.stopPropagation(); e.sounds.push(M.newSound()); S.folds.sounds = true; changed(); },
     })], e.sounds.length > 0, el('div', { class: 'desc', text: 'Played at the effect when its time passes the tick, for everyone who sees it. Tick ♪ marks show in the Tracks; turn on Blips in the preview to hear the timing.' }), sounds));
 
-    const shakeOn = !isDefault(e, 'shakeAmt', '0'), flashOn = !isDefault(e, 'flashAlpha', '0');
+    // screen text
+    const texts = el('div', { class: 'rowlist' });
+    e.texts.forEach((tx, idx) => {
+      const tek = (k) => errKey('text', idx, k);
+      const inp = (k, title, cls, ph) => {
+        const i = el('input', { value: tx[k], class: cls || 'expr', spellcheck: 'false', 'data-ek': tek(k), title, placeholder: ph || '' });
+        i.addEventListener('input', () => { tx[k] = i.value; edited(); });
+        return i;
+      };
+      const colSel = paletteSelect(tx.color, tek('color'), (v) => { tx.color = v; changed(); });
+      const posSel = el('select', { title: 'Where on the screen' }, M.TEXT_POS.map(([v, t]) => el('option', { value: v, text: t })));
+      posSel.value = tx.pos;
+      posSel.addEventListener('change', () => { tx.pos = posSel.value; changed(); });
+      texts.append(el('div', { class: 'item stx', 'data-text': idx },
+        el('div', { class: 'stx-row' }, inp('title', 'Big text (a lang key works too)', 'txt', 'Title'),
+          el('button', { class: 'lbtn', text: '✕', title: 'Remove text', onclick: () => { e.texts.splice(idx, 1); changed(); } })),
+        el('div', { class: 'stx-row' }, inp('sub', 'Smaller line under it (optional)', 'txt', 'Subtitle (optional)')),
+        el('div', { class: 'stx-grid' },
+          el('label', null, 'At tick', inp('tick', 'Tick it appears')), el('label', null, 'Ticks', inp('len', 'How long it stays (fades in and out over up to 6 ticks)')),
+          el('label', null, 'Size', inp('size', '1 = chat size, 2 = title size')), el('label', null, 'Place', posSel),
+          el('label', null, 'Colour', colSel), el('label', null, 'Alpha', inp('alpha', 'Opacity, an expression')),
+          el('label', null, 'Radius', inp('radius', 'Blocks: fades out toward this distance (0 = everyone who sees the effect)'))),
+        ['title', 'tick', 'len', 'size', 'alpha', 'radius', 'color'].map((k) => el('div', { class: 'err', 'data-for': tek(k), hidden: true }))));
+    });
+    box.append(foldSection('texts', [el('span', { text: 'Screen text' }), el('button', {
+      class: 'small', text: '+ Text', title: 'A title at the current tick',
+      onclick: (ev) => { ev.stopPropagation(); e.texts.push(M.newText(Math.min(S.t, e.infinite ? S.t : e.duration - 1))); S.folds.texts = true; changed(); },
+    })], e.texts.length > 0, el('div', { class: 'desc', text: 'Big words on the screens of players who see the effect: a name, a warning, a spell. They fade in and out. Lang keys work, so they can be translated.' }), texts));
+
+    // other effects played from this one
+    const spawns = el('div', { class: 'rowlist' });
+    if (e.spawns.length) spawns.append(el('div', { class: 'item spw head' }, ['Effect id', 'At tick', 'Every', 'Ticks', 'Follow', ''].map((x) => el('span', { text: x }))));
+    e.spawns.forEach((sp, idx) => {
+      const pek = (k) => errKey('spawn', idx, k);
+      const inp = (k, title) => {
+        const i = el('input', { value: sp[k], class: 'expr', spellcheck: 'false', 'data-ek': pek(k), title });
+        i.addEventListener('input', () => { sp[k] = i.value; edited(); });
+        return i;
+      };
+      const fol = el('input', { type: 'checkbox', checked: sp.follow, title: 'Follows the entity this effect follows (the offset is then ignored)' });
+      fol.addEventListener('change', () => { sp.follow = fol.checked; changed(); });
+      spawns.append(el('div', { class: 'item spw', 'data-spawn': idx },
+        inp('id', 'Its number in EffectIds (what /vfx play takes)'), inp('tick', 'Tick it starts at'), inp('every', 'Start it again every this many ticks (0 = once)'),
+        inp('duration', 'How long it plays (0 = its own default)'), fol,
+        el('button', { class: 'lbtn', text: '✕', title: 'Remove', onclick: () => { e.spawns.splice(idx, 1); changed(); } }),
+        el('div', { class: 'spw-off' }, el('span', { class: 'dim', text: 'Offset' }), inp('x', 'x blocks from this effect'), inp('y', 'y'), inp('z', 'z')),
+        ['id', 'tick', 'every', 'duration', 'x', 'y', 'z'].map((k) => el('div', { class: 'err', 'data-for': pek(k), hidden: true }))));
+    });
+    box.append(foldSection('spawns', [el('span', { text: 'Play effects' }), el('button', {
+      class: 'small', text: '+ Effect', title: 'Start another effect at the current tick',
+      onclick: (ev) => { ev.stopPropagation(); e.spawns.push(M.newSpawn(Math.min(S.t, e.infinite ? S.t : e.duration - 1))); S.folds.spawns = true; changed(); },
+    })], e.spawns.length > 0, el('div', { class: 'desc', text: 'Starts other registered effects (by their EffectIds number) at ticks: combine this one with the mod\'s own effects. The preview only lists them as they start (▶ in the corner).' }), spawns));
+
+    const shakeOn = !isDefault(e, 'shakeAmt', '0'), flashOn = !isDefault(e, 'flashAlpha', '0'), vigOn = !isDefault(e, 'vigAlpha', '0');
     const flashSel = el('select', { 'data-ek': eek('flashColor') }, e.palette.map((p) => el('option', { value: p.name, text: p.name })));
     flashSel.value = e.flashColor;
     flashSel.addEventListener('change', () => { e.flashColor = flashSel.value; changed(); });
-    box.append(foldSection('screen', 'Screen', shakeOn || flashOn,
+    const vigSel = paletteSelect(e.vigColor, eek('vigColor'), (v) => { e.vigColor = v; changed(); });
+    box.append(foldSection('screen', 'Screen', shakeOn || flashOn || vigOn,
       el('div', { class: 'desc', text: 'Felt by players near the effect. Both are expressions worked out every frame, so they can rise and fall.' }),
       exprField({ label: 'Camera shake °', obj: e, key: 'shakeAmt', ek: eek('shakeAmt'), help: 'Shake strength in degrees, e.g. 3 * (1 - linear(0, 15, t)) for a hit that settles. 0 = none.' }),
       shakeOn ? exprField({ label: 'Shake radius', obj: e, key: 'shakeRadius', ek: eek('shakeRadius'), help: 'Blocks: fades out toward this distance (0 = everyone in range).' }) : null,
       el('div', { class: 'field' }, el('label', { text: 'Screen tint' }), el('div', { class: 'ctl' }, flashSel),
         el('div', { class: 'err', 'data-for': eek('flashColor'), hidden: true })),
       exprField({ label: 'Tint alpha', obj: e, key: 'flashAlpha', ek: eek('flashAlpha'), kind: 'alpha', help: 'How strongly the screen is tinted: 0.4 * (1 - linear(0, 6, t)) is a flash. 0 = none.' }),
-      flashOn ? exprField({ label: 'Tint radius', obj: e, key: 'flashRadius', ek: eek('flashRadius') }) : null));
+      flashOn ? exprField({ label: 'Tint radius', obj: e, key: 'flashRadius', ek: eek('flashRadius') }) : null,
+      el('div', { class: 'field' }, el('label', { text: 'Vignette' }), el('div', { class: 'ctl' }, vigSel),
+        el('div', { class: 'err', 'data-for': eek('vigColor'), hidden: true })),
+      exprField({ label: 'Vignette alpha', obj: e, key: 'vigAlpha', ek: eek('vigAlpha'), kind: 'alpha', help: 'Darkens (ink) or tints the edges of the screen: fade(10, 20) * 0.6 for dread, a pulse for a heartbeat. 0 = none.' }),
+      vigOn ? exprField({ label: 'Vignette radius', obj: e, key: 'vigRadius', ek: eek('vigRadius') }) : null));
 
     // palette
     const pal = el('div', { class: 'rowlist' });
@@ -845,6 +922,8 @@
         p.name = nw;
         S.effect.layers.forEach((l) => ['color', 'color2', 'color3', 'colorTo', 'color2To', 'color3To'].forEach((k) => { if (l[k] === old) l[k] = nw; }));
         if (S.effect.flashColor === old) S.effect.flashColor = nw;
+        if (S.effect.vigColor === old) S.effect.vigColor = nw;
+        S.effect.texts.forEach((tx) => { if (tx.color === old) tx.color = nw; });
         changed();
       });
       const del = el('button', {
@@ -1030,6 +1109,27 @@
       class: 'small', text: '+ Caption', title: 'A caption at the current tick',
       onclick: () => { cs.captions.push(M.newCaption(Math.min(S.t, e.duration - 1))); changed(); },
     })], el('div', { class: 'desc', text: 'Subtitle lines at ticks. They fade in and out over 5 ticks.' }), caps));
+
+    // server commands
+    const cmds = el('div', { class: 'rowlist cmdlist' });
+    if (cs.commands.length) cmds.append(el('div', { class: 'item cmd head' }, ['At tick', 'Runs as', '', ''].map((x) => el('span', { text: x }))));
+    cs.commands.forEach((c, idx) => {
+      const mek = (f) => errKey('command', idx, f);
+      const tIn = el('input', { type: 'number', step: 1, min: 0, max: e.duration, value: String(c.t), 'data-ek': mek('t'), title: 'Tick it runs at' });
+      tIn.addEventListener('input', () => { const v = Number(tIn.value); if (Number.isFinite(v)) { c.t = v; edited(); } });
+      const as = el('select', { title: 'Who runs it: @s, ~ ~ ~ and the permission come from this' }, M.COMMAND_AS.map(([v, t]) => el('option', { value: v, text: t })));
+      as.value = c.as;
+      as.addEventListener('change', () => { c.as = as.value; changed(); });
+      const cmd = el('input', { value: c.cmd, class: 'mono', spellcheck: 'false', 'data-ek': mek('cmd'), placeholder: 'summon minecraft:zombie ~ ~ ~5', title: 'One command, with or without the /' });
+      cmd.addEventListener('input', () => { c.cmd = cmd.value; edited(); });
+      cmds.append(el('div', { class: 'item cmd', 'data-command': idx }, tIn, as,
+        el('button', { class: 'lbtn', text: '✕', title: 'Remove command', onclick: () => { cs.commands.splice(idx, 1); changed(); } }),
+        cmd, el('div', { class: 'err', 'data-for': mek('t'), hidden: true }), el('div', { class: 'err', 'data-for': mek('cmd'), hidden: true })));
+    });
+    box.append(section([el('span', { text: 'Commands' }), el('button', {
+      class: 'small', text: '+ Command', title: 'A server command at the current tick',
+      onclick: () => { cs.commands.push(M.newCommand(Math.min(S.t, e.duration))); changed(); },
+    })], el('div', { class: 'desc', text: 'Server commands at ticks: summon the monster, light the fire, give the item, move the player. They run once per showing with op level 2, even if viewers skip. "The server" runs at the cutscene\'s place; "each player watching" runs once per viewer with @s = that player. The preview lists them (⌘) as they would run.' }), cmds));
   }
 
   function referencePanel(box) {
@@ -1069,10 +1169,14 @@
 
   /** Shows sound [idx] in the Effect tab. */
   function focusSound(idx) {
-    S.tab = 'effect';
-    S.folds.sounds = true;
+    focusRow('effect', 'sounds', `[data-sound="${idx}"]`);
+  }
+  /** Opens [tab] (and fold [fold]) and flashes the inspector row matching [selector]. */
+  function focusRow(tab, fold, selector) {
+    S.tab = tab;
+    if (fold) S.folds[fold] = true;
     renderInspector();
-    const row = document.querySelector(`#inspector [data-sound="${idx}"]`);
+    const row = document.querySelector(`#inspector ${selector}`);
     if (row) {
       row.scrollIntoView({ block: 'center' });
       row.classList.add('flash-row');
@@ -1276,6 +1380,11 @@
       params[first + i] = Number.isFinite(v) ? v : parseFloat(p.def);
     });
     c.params = params;
+    // where the entity was [age] ticks ago, relative to now (VfxEffect records this in game); clamped to the start
+    c.pastFn = followsEntity(e) ? (age) => {
+      const q = pose(Math.max(0, t - age)).pos;
+      return [q[0] - p.pos[0], q[1] - p.pos[1], q[2] - p.pos[2]];
+    } : null;
     const eye = vp ? vp.eye() : [0, 2, 8];
     c.camera(F(eye[0] - o[0]), F(eye[1] - o[1]), F(eye[2] - o[2]));
     return o;
@@ -1325,15 +1434,52 @@
     } catch (e) { /* no audio */ }
   }
   function showFired(list) {
+    list.forEach((ev) => {
+      if (ev.kind === 'spawn') {
+        showEvent(`▶ effect ${ev.id}${ev.duration > 0 ? ` for ${fmt(ev.duration)} ticks` : ''}${ev.follow ? ' · on the entity' : ''}`);
+        return;
+      }
+      showEvent(`♪ ${ev.id}  vol ${fmt(ev.volume)} · pitch ${fmt(ev.pitch)}`);
+      blip(ev);
+    });
+  }
+  function showEvent(text) {
     const box = $('viewEvents');
     if (!box) return;
-    list.forEach((snd) => {
-      const row = el('div', { class: 'vev', text: `♪ ${snd.id}  vol ${fmt(snd.volume)} · pitch ${fmt(snd.pitch)}` });
-      box.append(row);
-      setTimeout(() => row.classList.add('out'), 900);
-      setTimeout(() => row.remove(), 1500);
-      while (box.children.length > 6) box.firstChild.remove();
-      blip(snd);
+    const row = el('div', { class: 'vev', text });
+    box.append(row);
+    setTimeout(() => row.classList.add('out'), 1400);
+    setTimeout(() => row.remove(), 2000);
+    while (box.children.length > 6) box.firstChild.remove();
+  }
+  /** The vignette and screen text the effect asked for this frame, drawn as the game does. */
+  function screenOverlay(alive) {
+    const vig = $('vignette'), box = $('screenText');
+    if (vig) {
+      const c = alive ? cv.vignetteCol : 0, a = (c >>> 24) / 255;
+      if (a <= 0.002) { if (vig.style.opacity !== '0') vig.style.opacity = '0'; } else {
+        const rgb = `${(c >> 16) & 255},${(c >> 8) & 255},${c & 255}`;
+        vig.style.background = `radial-gradient(ellipse 75% 75% at 50% 50%, rgba(${rgb},0) 33.33%, rgba(${rgb},${a.toFixed(3)}) 100%)`;
+        vig.style.opacity = '1';
+      }
+    }
+    if (!box) return;
+    const list = alive ? cv.texts : [];
+    const key = JSON.stringify(list);
+    if (key === box.dataset.key && box.clientHeight === Number(box.dataset.h)) return;
+    box.dataset.key = key;
+    box.dataset.h = String(box.clientHeight);
+    box.textContent = '';
+    const H = box.clientHeight || 400, unit = H / 260;
+    const slots = [0.16, 0.40, 0.70].map((y) => { const d = el('div', { class: 'slot', style: `top:${y * 100}%` }); box.append(d); return d; });
+    list.forEach((tx) => {
+      const c = tx.argb, a = ((c >>> 24) / 255);
+      if ((c >>> 24) < 8) return;
+      const col = `rgba(${(c >> 16) & 255},${(c >> 8) & 255},${c & 255},${a.toFixed(3)})`;
+      const size = Math.max(0.5, Math.min(6, tx.size)) * 9 * unit;
+      slots[Math.max(0, Math.min(2, tx.pos))].append(el('div', { class: 'stx-out', style: `color:${col}` },
+        tx.title ? el('div', { class: 't', style: `font-size:${size.toFixed(1)}px`, text: tx.title }) : null,
+        tx.sub ? el('div', { class: 's', style: `font-size:${(size * 0.6).toFixed(1)}px`, text: tx.sub }) : null));
     });
   }
   function setFlash(argb) {
@@ -1370,9 +1516,16 @@
     const tf = Math.fround(S.t);
     if (!S.playing || tf < S.prevT) S.prevT = S.playing ? -1 : tf;
     if (alive) err = drawInto(cv, S.t, S.prevT); else cv.resetBuffers();
+    // cutscene commands run on the server: the preview lists them as their tick passes
+    if (S.playing && isCut()) {
+      e.cutscene.commands.forEach((c) => {
+        if (tf >= c.t && S.prevT < c.t && String(c.cmd).trim()) showEvent(`⌘ ${String(c.cmd).trim().replace(/^\/?/, '/')}${c.as === 'server' ? '' : ` (as ${c.as})`}`);
+      });
+    }
     S.prevT = tf;
     if (S.playing && cv.fired.length) showFired(cv.fired);
     setFlash(alive ? cv.flashCol : 0);
+    screenOverlay(alive);
     const p = pose(S.t), o = effectOrigin(p);
     if (vp) {
       Object.assign(vp.scene, S.scene);
@@ -1662,6 +1815,104 @@
     a.remove();
   }
 
+  // ---- library: designs kept in this browser ----
+
+  function libLoad() {
+    try {
+      const list = JSON.parse(localStorage.getItem(LIBRARY) || '[]');
+      return Array.isArray(list) ? list.filter((x) => x && typeof x.json === 'string') : [];
+    } catch (e) { return []; }
+  }
+  function libStore(list) {
+    try {
+      localStorage.setItem(LIBRARY, JSON.stringify(list));
+      return true;
+    } catch (e) {
+      toast('The browser\'s storage is full: delete or download some designs first');
+      return false;
+    }
+  }
+  /** A small JPEG of the preview as it is now. */
+  function thumbnail(done) {
+    if (!vp) { done(''); return; }
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = 192; c.height = 108;
+      const g = c.getContext('2d');
+      const k = Math.max(c.width / img.width, c.height / img.height);
+      const w = img.width * k, h = img.height * k;
+      g.drawImage(img, (c.width - w) / 2, (c.height - h) / 2, w, h);
+      done(c.toDataURL('image/jpeg', 0.72));
+    };
+    img.onerror = () => done('');
+    img.src = vp.snapshot();
+  }
+  function libSave(name, then) {
+    commitNow();
+    const nm = String(name || S.effect.name).trim() || 'Untitled';
+    thumbnail((thumb) => {
+      const list = libLoad();
+      const old = list.findIndex((x) => x.name === nm);
+      const entry = { id: old >= 0 ? list[old].id : M.uid(), name: nm, saved: Date.now(), thumb, json: snapshot() };
+      if (old >= 0) list.splice(old, 1);
+      list.unshift(entry);
+      if (libStore(list)) toast(old >= 0 ? `Updated "${nm}" in the library` : `Saved "${nm}" to the library`);
+      if (then) then();
+    });
+  }
+  function openLibrary() {
+    const body = el('div', { class: 'library' });
+    const render = () => {
+      body.textContent = '';
+      const list = libLoad();
+      const name = el('input', { value: S.effect.name, spellcheck: 'false', title: 'Saved under this name; the same name replaces the older copy' });
+      body.append(el('div', { class: 'lib-save' }, name,
+        el('button', { class: 'primary', text: 'Save current', onclick: () => libSave(name.value, render) })),
+      el('p', { class: 'hint', text: 'Designs kept in this browser (they stay until you delete them or clear the site\'s data). Download the ones you want to keep for good.' }));
+      if (!list.length) { body.append(el('div', { class: 'dim', text: 'Nothing saved yet.' })); return; }
+      const grid = el('div', { class: 'lib-grid' });
+      list.forEach((item, idx) => {
+        let info = '';
+        try {
+          const ef = JSON.parse(item.json);
+          info = `${(ef.layers || []).length} layer${(ef.layers || []).length === 1 ? '' : 's'}${ef.cutscene && ef.cutscene.enabled ? ' · cutscene' : ''}`;
+        } catch (e) { info = 'unreadable'; }
+        const open = () => {
+          try {
+            const ef = JSON.parse(item.json);
+            closeModal();
+            loadEffect(ef, `Opened "${item.name}" - Ctrl+Z goes back`);
+          } catch (ex) { toast(`Could not open "${item.name}": ${ex.message}`); }
+        };
+        grid.append(el('div', { class: 'lib-card' },
+          el('div', { class: 'lib-thumb', onclick: open, title: 'Open' }, item.thumb ? el('img', { src: item.thumb, alt: '' }) : el('span', { text: '✦' })),
+          el('div', { class: 'lib-name', text: item.name }),
+          el('div', { class: 'lib-info dim', text: `${new Date(item.saved).toLocaleString()} · ${info}` }),
+          el('div', { class: 'lib-actions' },
+            el('button', { class: 'small primary', text: 'Open', onclick: open }),
+            el('button', { class: 'small', text: 'Copy', title: 'Duplicate', onclick: () => {
+              const l2 = libLoad();
+              let nm = item.name + ' copy', k = 2;
+              while (l2.some((x) => x.name === nm)) nm = `${item.name} copy ${k++}`;
+              l2.splice(idx + 1, 0, Object.assign({}, item, { id: M.uid(), name: nm, saved: Date.now() }));
+              if (libStore(l2)) render();
+            } }),
+            el('button', { class: 'small', text: '⤓', title: 'Download as .vfx.json', onclick: () => {
+              try { download(`${item.name.replace(/[^A-Za-z0-9_-]+/g, '_') || 'effect'}.vfx.json`, JSON.stringify(JSON.parse(item.json), null, 2) + '\n', 'application/json'); } catch (e) { toast('Unreadable entry'); }
+            } }),
+            el('button', { class: 'small', text: '✕', title: 'Delete from the library', onclick: () => {
+              if (!window.confirm(`Delete "${item.name}" from the library? This cannot be undone.`)) return;
+              const l2 = libLoad().filter((x) => x.id !== item.id);
+              if (libStore(l2)) render();
+            } }))));
+      });
+      body.append(grid);
+    };
+    render();
+    openModal('Library', body);
+  }
+
   function save() {
     commitNow();
     const name = (M.className(S.effect).replace(/Effect$/, '') || 'effect') + '.vfx.json';
@@ -1799,8 +2050,14 @@
       Each colour can also <b>blend toward</b> another palette colour by an amount, e.g. white-hot to red as it cools.</p>
       <h3>Sounds and the screen</h3>
       <p>The Effect tab plays <b>Sounds</b> at chosen ticks (they show as ♪ in the Tracks; turn on <b>Blips</b> in the preview to hear
-      the timing), and can <b>shake the camera</b> and <b>tint the screen</b> of nearby players. <b>Whole effect</b> scales and fades
-      everything at once. The <b>Theme</b> button recolours the palette in one go.</p>
+      the timing), and can <b>shake the camera</b>, <b>tint the screen</b> and draw a <b>vignette</b> (dark or coloured screen edges)
+      for nearby players. <b>Screen text</b> puts big titles with an optional subtitle on their screens at chosen ticks (top, middle or
+      bottom; lang keys work). <b>Play effects</b> starts other registered effects (by their EffectIds number) at ticks, at an offset
+      or on the same entity, so you can combine studio effects with the mod's own. <b>Whole effect</b> scales and fades everything at
+      once. The <b>Theme</b> button recolours the palette in one go.</p>
+      <h3>Motion trails</h3>
+      <p>The <b>Motion trail</b> layer draws a ribbon through where its point was over the last ticks. It needs movement: the game
+      records where the entity went, and the preview uses <b>Entity moves</b> (Walk a circle, Run back and forth…) in the Preview panel.</p>
       <h3>Testing</h3>
       <p><b>Entity moves</b> walks, jumps or turns the stand-in so you can check effects that follow it (and ones that stay behind).
       Camera views: <kbd>1</kbd> front · <kbd>2</kbd> side · <kbd>3</kbd> back · <kbd>4</kbd> top · <kbd>5</kbd> through the eyes.
@@ -1822,10 +2079,13 @@
       Choose who sees it (only the player it is played on, everyone within a radius up to 512 blocks, or the whole dimension), whether
       they can skip it (hold Sneak) or are kept in it, and whether they can take damage while watching. Export gives you the cutscene
       file (and the effect class if it draws anything); play it with <code>/cutscene play</code> or <code>CutsceneManager.play</code>.
-      The camera can only show chunks the player has loaded, so keep paths within their view distance.</p>
+      The camera can only show chunks the player has loaded, so keep paths within their view distance.
+      <b>Commands</b> run server commands at ticks (summon, setblock, give, tp…) as the server at the cutscene's place, as the player
+      it is played on, or once per viewer; they show as ⌘ in the Tracks and in the preview's corner as their tick passes.</p>
       <h3>Saving</h3>
-      <p>Your work autosaves in this browser. <b>Save</b> writes a .vfx.json file; the exported Java also contains the design, so
-      <b>Open…</b> on a .java file brings it back.</p>
+      <p>Your work autosaves in this browser. <b>Library</b> keeps as many designs as you like in this browser, with a picture of
+      each: save, open, copy, download or delete them. <b>Save</b> writes a .vfx.json file; the exported Java (and a cutscene's
+      .json) also contains the design, so <b>Open…</b> on it brings it back.</p>
       <h3>Keys</h3>
       <p><kbd>Space</kbd> play/pause · <kbd>Home</kbd> restart · <kbd>←</kbd>/<kbd>→</kbd> step a tick · <kbd>F</kbd> fit view ·
       <kbd>Ctrl+Z</kbd>/<kbd>Ctrl+Y</kbd> undo/redo · <kbd>Ctrl+D</kbd> duplicate layer · <kbd>Ctrl+C</kbd>/<kbd>Ctrl+X</kbd>/<kbd>Ctrl+V</kbd>
@@ -1857,6 +2117,7 @@
     });
     $('btnSave').addEventListener('click', save);
     $('btnImport').addEventListener('click', openImport);
+    $('btnLibrary').addEventListener('click', openLibrary);
     $('btnUndo').addEventListener('click', undo);
     $('btnRedo').addEventListener('click', redo);
     $('btnHelp').addEventListener('click', openHelp);
@@ -1966,7 +2227,7 @@
     loadPrefs();
     if (vp) vp.onLeaveCine = () => { S.cineView = false; renderPreview(); };
     T = VFX.tools({
-      S, el, $, M, X, timeEnd, savePrefs, select, updatePlay, edited, changed, focusSound, openModal, closeModal, toast, isCut, selectKey,
+      S, el, $, M, X, timeEnd, savePrefs, select, updatePlay, edited, changed, focusSound, focusRow, openModal, closeModal, toast, isCut, selectKey,
       onRecord: (on) => { $('btnRecord').classList.toggle('on', on); $('btnRecord').title = on ? 'Stop recording (R)' : 'Record a WebM video of one play-through (R)'; },
     });
     T.attachAutocomplete();

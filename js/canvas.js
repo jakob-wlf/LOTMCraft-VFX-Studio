@@ -121,7 +121,10 @@
       this.plain();
       // events: the studio reads these after the first pass
       this.firstPass = false; this.prevT = -1;
-      this.fired = []; this.shakeAmt = 0; this.flashCol = 0;
+      this.fired = []; this.shakeAmt = 0; this.flashCol = 0; this.vignetteCol = 0; this.texts = [];
+      // where the origin was [age] ticks ago, relative to now (set by the studio; VfxEffect records it in game)
+      this.pastFn = null;
+      this.tp = [0, 0, 0];
     }
 
     // ---- set up by the studio (VfxEffect in the game) ----
@@ -135,7 +138,7 @@
     resetBuffers() {
       Object.values(this.buffers).forEach((b) => b.reset());
       this.quads = 0;
-      this.fired = []; this.shakeAmt = 0; this.flashCol = 0;
+      this.fired = []; this.shakeAmt = 0; this.flashCol = 0; this.vignetteCol = 0; this.texts = [];
     }
     param(i, def) {
       const v = this.params[i];
@@ -171,6 +174,28 @@
       if (!this.firstPass || clear(argb)) return;
       const c = fadeArgb(argb, this.reach(radius));
       if ((c >>> 24) > (this.flashCol >>> 24)) this.flashCol = c;
+    }
+    text(title, sub, tick, length, argb, pos, size, radius) {
+      const t = this.t;
+      if (!this.firstPass || length <= 0 || t < tick || t >= tick + length) return;
+      const fadeT = Math.min(6, length / 3);
+      const k = fadeT <= 0 ? 1 : Math.min(1, Math.min((t - tick) / fadeT, (tick + length - t) / fadeT));
+      const c = fadeArgb(argb, k * this.reach(radius));
+      if (!clear(c) && this.texts.length < 12 && (title || sub)) this.texts.push({ title, sub, argb: c, pos, size });
+    }
+    vignette(argb, radius) {
+      if (!this.firstPass || clear(argb)) return;
+      const c = fadeArgb(argb, this.reach(radius));
+      if ((c >>> 24) > (this.vignetteCol >>> 24)) this.vignetteCol = c;
+    }
+    spawn(id, tick, every, x, y, z, duration, follow) {
+      if (this.firstPass && id >= 0 && this.crossed(tick, every)) this.fired.push({ kind: 'spawn', id, duration, follow });
+    }
+    past(age, out) {
+      out[0] = 0; out[1] = 0; out[2] = 0;
+      if (!this.pastFn || age <= 0) return;
+      const p = this.pastFn(age);
+      out[0] = F(p[0]); out[1] = F(p[1]); out[2] = F(p[2]);
     }
     crossed(tick, every) {
       const t = this.t;
@@ -640,6 +665,26 @@
       this.prevX = p[0]; this.prevY = p[1]; this.prevZ = p[2]; this.prevW = ws; this.prevC = col;
     }
 
+    trail(f, length, samples, w, taper, colHead, colTail) {
+      const m = Math.max(1, Math.min(256, count(samples)));
+      const o = this.tp;
+      let has = false, lx = 0, ly = 0, lz = 0, lw = 0, lc = 0;
+      for (let k = 0; k <= m; k++) {
+        const s = F(k / m);
+        this.past(F(length * s), o);
+        const x = F(f.ox + o[0]), y = F(f.oy + o[1]), z = F(f.oz + o[2]);
+        const ws = F(w * f.scale * Math.max(0, 1 - taper * s));
+        const col = lerpArgb(colHead, colTail, s);
+        if (has) {
+          const dx = x - lx, dy = y - ly, dz = z - lz;
+          if (dx * dx + dy * dy + dz * dz < 1e-6) continue;
+          if (!(clear(lc) && clear(col))) this.ribbon(lx, ly, lz, x, y, z, lw, ws, lc, col);
+        }
+        has = true;
+        lx = x; ly = y; lz = z; lw = ws; lc = col;
+      }
+    }
+
     bolt(f, x0, y0, z0, x1, y1, z1, segments, jag, w, seed, colCore, colGlow) {
       const n = Math.max(1, Math.min(128, count(segments)));
       const a = [0, 0, 0], b = [0, 0, 0];
@@ -1070,6 +1115,182 @@
         }
       }
     }
+
+    // ---- chains, petals, ripples, tendrils, vortex, dial, orbits, wings (twins in VfxCanvas.java) ----
+    chain(f, x0, y0, z0, x1, y1, z1, links, w, sag, rotation, colA, colB) {
+      const n = Math.max(1, Math.min(256, count(links)));
+      if (w <= 0 || (clear(colA) && clear(colB))) return;
+      const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+      const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (len < 1e-4) return;
+      const seg = len / n, hl = seg * 0.62, hw = seg * 0.32, ws = w * f.scale;
+      const p = [0, 0, 0], q = [0, 0, 0];
+      for (let i = 0; i < n; i++) {
+        const k0 = i / n, k1 = (i + 1) / n, km = (i + 0.5) / n;
+        const ax = x0 + dx * k0, ay = y0 + dy * k0 - sag * 4 * k0 * (1 - k0), az = z0 + dz * k0;
+        const bx = x0 + dx * k1, by = y0 + dy * k1 - sag * 4 * k1 * (1 - k1), bz = z0 + dz * k1;
+        const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5, mz = (az + bz) * 0.5;
+        let ex = bx - ax, ey = by - ay, ez = bz - az;
+        const el = Math.sqrt(ex * ex + ey * ey + ez * ez);
+        if (el < 1e-6) continue;
+        ex /= el; ey /= el; ez /= el;
+        let sx, sz;
+        if (Math.abs(ey) > 0.95) { sx = 1; sz = 0; } else { const l = Math.sqrt(ex * ex + ez * ez); sx = -ez / l; sz = ex / l; }
+        const tx = ey * sz, ty = ez * sx - ex * sz, tz = -ey * sx;
+        const r = (rotation + i * 90) * DEG, cr = Math.cos(r), sr = Math.sin(r);
+        const px = sx * cr + tx * sr, py = ty * sr, pz = sz * cr + tz * sr;
+        const col = lerpArgb(colA, colB, km);
+        for (let j = 0; j <= 12; j++) {
+          const a = j * TAU / 12, ca = Math.cos(a) * hl, sa = Math.sin(a) * hw;
+          f.p3(mx + ex * ca + px * sa, my + ey * ca + py * sa, mz + ez * ca + pz * sa, p);
+          if (j > 0) this.ribbon(q[0], q[1], q[2], p[0], p[1], p[2], ws, ws, col, col);
+          q[0] = p[0]; q[1] = p[1]; q[2] = p[2];
+        }
+      }
+    }
+
+    petals(f, n0, radius, h, fall, size, sway, seed, colA, colB) {
+      const n = Math.min(1024, count(n0));
+      if (n === 0 || size <= 0 || h <= 0 || (clear(colA) && clear(colB))) return;
+      const sp = Math.abs(fall), t = this.t;
+      for (let i = 0; i < n; i++) {
+        const s = F(F(seed) + F(i * F(6.17)));
+        const k = fract(t * sp * (0.7 + 0.6 * hash(s + F(0.5))) / h + hash(s));
+        const y = fall >= 0 ? (1 - k) * h : k * h;
+        const a = hash(s + F(1.1)) * TAU, rr = radius * sqrt(hash(s + F(2.3)));
+        const ph = hash(s + F(3.7)) * TAU;
+        const px = Math.cos(a) * rr + sway * Math.sin(t * 0.07 + ph);
+        const pz = Math.sin(a) * rr + sway * Math.cos(t * 0.05 + ph * 1.3);
+        const th = ph + t * 0.06 * (0.5 + hash(s + F(4.4))), fi = t * 0.11 + ph * 2;
+        const ct = Math.cos(th), st = Math.sin(th), cf = Math.cos(fi), sf = Math.sin(fi);
+        const sz = size * (0.6 + 0.6 * hash(s + F(5.9))), nw = sz * 0.45;
+        const ux = ct * sz, uz = st * sz;
+        const vx = -st * cf * nw, vy = sf * nw, vz = ct * cf * nw;
+        const col = fadeArgb(lerpArgb(colA, colB, hash(s + F(6.6))), Math.min(1, Math.sin(k * PI) * 3));
+        if (clear(col)) continue;
+        f.p3(px + ux, y, pz + uz, this.pa);
+        f.p3(px + vx, y + vy, pz + vz, this.pb);
+        f.p3(px - ux, y, pz - uz, this.pc);
+        f.p3(px - vx, y - vy, pz - vz, this.pd);
+        this.quad(this.pa, col, this.pb, col, this.pc, col, this.pd, col);
+      }
+    }
+
+    ripples(f, n0, r, period, w, soft, colA, colB) {
+      const n = Math.min(64, count(n0));
+      if (n === 0 || r <= 0 || period <= 0 || w <= 0) return;
+      for (let i = 0; i < n; i++) {
+        const k = fract(this.t / period + i / n);
+        const col = fadeArgb(lerpArgb(colA, colB, k), (1 - k) * Math.min(1, k * 10));
+        if (!clear(col)) this.ring(f, r * k, w * (1 - k * 0.5), 0, 360, 64, soft, col, col);
+      }
+    }
+
+    tendrils(f, n0, radius, h, curl, sway, w, seed, colRoot, colTip) {
+      const n = Math.min(128, count(n0));
+      if (n === 0 || w <= 0 || (clear(colRoot) && clear(colTip))) return;
+      const p = [0, 0, 0], q = [0, 0, 0], t = this.t;
+      for (let i = 0; i < n; i++) {
+        const s = F(F(seed) + F(i * F(2.53)));
+        const a0 = (i + (hash(s) - 0.5) * 0.6) * TAU / n, ph = hash(s + F(1.7)) * TAU;
+        const hi = h * (0.7 + 0.3 * hash(s + F(2.9)));
+        let pw = 0, pcol = 0;
+        for (let j = 0; j <= 24; j++) {
+          const k = j / 24;
+          const a = a0 + curl * TAU * k * k + sway * k * Math.sin(t * 0.07 + k * 4 + ph);
+          const rr = radius * (1 - 0.7 * k);
+          f.p3(Math.cos(a) * rr, hi * k, Math.sin(a) * rr, p);
+          const ws = w * f.scale * (1 - k);
+          const col = lerpArgb(colRoot, colTip, k);
+          if (j > 0) this.ribbon(q[0], q[1], q[2], p[0], p[1], p[2], pw, ws, pcol, col);
+          q[0] = p[0]; q[1] = p[1]; q[2] = p[2]; pw = ws; pcol = col;
+        }
+      }
+    }
+
+    vortex(f, strands, r0, r1, h, twist, spin, flow, w, colBottom, colTop) {
+      const n = Math.min(64, count(strands));
+      if (n === 0 || w <= 0 || (clear(colBottom) && clear(colTop))) return;
+      const p = [0, 0, 0], q = [0, 0, 0], t = this.t;
+      const ws = w * f.scale;
+      for (let i = 0; i < n; i++) {
+        const base = i * TAU / n + t * spin * DEG;
+        let pcol = 0;
+        for (let j = 0; j <= 48; j++) {
+          const k = j / 48;
+          const a = base + twist * TAU * k, r = lerp(r0, r1, k);
+          f.p3(Math.cos(a) * r, h * k, Math.sin(a) * r, p);
+          let band = 1;
+          if (flow !== 0) {
+            const b = 0.5 + 0.5 * Math.sin((k * 3 - t * flow) * TAU + i * 1.7);
+            band = 0.25 + 0.75 * b * b * b;
+          }
+          const col = fadeArgb(lerpArgb(colBottom, colTop, k), band);
+          if (j > 0) this.ribbon(q[0], q[1], q[2], p[0], p[1], p[2], ws, ws, pcol, col);
+          q[0] = p[0]; q[1] = p[1]; q[2] = p[2]; pcol = col;
+        }
+      }
+    }
+
+    dial(f, r, marks, hand1, hand2, w, colFace, colHands) {
+      if (r <= 0 || w <= 0) return;
+      this.ring(f, r, w, 0, 360, 96, 0, colFace, colFace);
+      this.ring(f, r * 0.9, w * 0.5, 0, 360, 96, 0, colFace, colFace);
+      const n = Math.min(120, count(marks));
+      for (let i = 0; i < n; i++) {
+        const a = i * TAU / n, sx = Math.sin(a), cy = Math.cos(a);
+        const major = i % 3 === 0;
+        const inner = major ? 0.68 : 0.76, mw = w * (major ? 1.4 : 0.8);
+        this.flat(f, sx * r * inner, cy * r * inner, sx * r * 0.86, cy * r * 0.86, mw, mw, colFace, colFace);
+      }
+      const a1 = hand1 * DEG, a2 = hand2 * DEG;
+      this.flat(f, 0, 0, Math.sin(a1) * r * 0.5, Math.cos(a1) * r * 0.5, w * 2.2, w * 0.8, colHands, colHands);
+      this.flat(f, 0, 0, Math.sin(a2) * r * 0.78, Math.cos(a2) * r * 0.78, w * 1.4, w * 0.5, colHands, colHands);
+      this.ring(f, w * 1.2, w * 2.4, 0, 360, 24, 0, colHands, colHands);
+    }
+
+    orbits(f, n0, r, tilt, speed, size, seed, colBody, colLine) {
+      const n = Math.min(64, count(n0));
+      if (n === 0 || r <= 0) return;
+      const p = [0, 0, 0], q = [0, 0, 0];
+      const lw = size * 0.25 * f.scale;
+      for (let i = 0; i < n; i++) {
+        const s = F(F(seed) + F(i * F(3.31)));
+        const ri = r * (0.6 + 0.4 * hash(s));
+        const ti = tilt * (hash(s + F(1.3)) * 2 - 1) * DEG, yi = i * PI / n + hash(s + F(2.1)) * 0.5;
+        const ct = Math.cos(ti), st = Math.sin(ti), cy = Math.cos(yi), sy = Math.sin(yi);
+        if (!clear(colLine) && lw > 0) {
+          for (let j = 0; j <= 48; j++) {
+            orbitPoint(f, ri, j * TAU / 48, ct, st, cy, sy, p);
+            if (j > 0) this.ribbon(q[0], q[1], q[2], p[0], p[1], p[2], lw, lw, colLine, colLine);
+            q[0] = p[0]; q[1] = p[1]; q[2] = p[2];
+          }
+        }
+        const ph = hash(s + F(3.7)) * TAU + this.t * speed * DEG * (0.7 + 0.6 * hash(s + F(4.9)));
+        orbitPoint(f, ri, ph, ct, st, cy, sy, p);
+        this.sprite(p[0], p[1], p[2], size * f.scale, colBody);
+      }
+    }
+
+    wings(f, span, feathers, flap, w, colRoot, colTip) {
+      const m = Math.max(2, Math.min(64, count(feathers)));
+      if (span <= 0 || w <= 0 || (clear(colRoot) && clear(colTip))) return;
+      const fl = flap * DEG, cf = Math.cos(fl), sf = Math.sin(fl);
+      for (let side = -1; side <= 1; side += 2) {
+        let lx = 0, ly = 0;
+        for (let j = 0; j < m; j++) {
+          const k = j / (m - 1);
+          const ax = 0.12 + span * 0.42 * k, ay = span * 0.28 * Math.sin(k * PI * 0.85);
+          const ang = (-100 + 110 * k) * DEG, len = span * (0.28 + 0.4 * k);
+          const bx = ax + Math.cos(ang) * len, by = ay + Math.sin(ang) * len;
+          const rax = (ax * cf - ay * sf) * side, ray = ax * sf + ay * cf;
+          const rbx = (bx * cf - by * sf) * side, rby = bx * sf + by * cf;
+          if (j > 0) this.flat(f, lx, ly, rax, ray, w * 1.2, w * 1.2, colRoot, colRoot);
+          this.flat(f, rax, ray, rbx, rby, w, w * 0.2, colRoot, colTip);
+          lx = rax; ly = ray;
+        }
+      }
+    }
   }
 
   const CRACK_SEGS = 8;
@@ -1082,6 +1303,14 @@
       y += Math.sin(a) * step;
       xs[j] = x; ys[j] = y; as[j] = a;
     }
+  }
+  function orbitPoint(f, r, a, ct, st, cy, sy, out) {
+    const x = Math.cos(a) * r;
+    let z = Math.sin(a) * r;
+    // tilt round x, then turn round the up axis
+    const y = -z * st;
+    z = z * ct;
+    f.p3(x * cy + z * sy, y, -x * sy + z * cy, out);
   }
   function gridCol(col, x, y, hw, hh, fe) {
     if (fe <= 0) return col;

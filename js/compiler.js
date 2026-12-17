@@ -120,6 +120,29 @@
       if (hex === null) err('effect', null, 'flashColor', `screen tint: unknown colour "${e.flashColor}"`);
       else colorsUsed.set(colorConst(e.flashColor), hex);
     }
+    ['vigAlpha', 'vigRadius'].forEach((k) => { fx[k] = compileExpr(e[k], globalScope, 'effect', null, k); });
+    if (!isConst(fx.vigAlpha, 0)) {
+      const hex = hexOf(e.vigColor, e.palette);
+      if (hex === null) err('effect', null, 'vigColor', `vignette: unknown colour "${e.vigColor}"`);
+      else colorsUsed.set(colorConst(e.vigColor), hex);
+    }
+    fx.texts = e.texts.map((tx, idx) => {
+      const one = { title: String(tx.title), sub: String(tx.sub), pos: Math.max(0, MODEL.TEXT_POS.findIndex((p) => p[0] === tx.pos)) };
+      if (!one.title.trim() && !one.sub.trim()) err('text', idx, 'title', `screen text ${idx + 1} has no text`);
+      ['tick', 'len', 'alpha', 'size', 'radius'].forEach((k) => { one[k] = compileExpr(tx[k], globalScope, 'text', idx, k); });
+      const hex = hexOf(tx.color, e.palette);
+      if (hex === null) err('text', idx, 'color', `screen text ${idx + 1}: unknown colour "${tx.color}"`);
+      else { colorsUsed.set(colorConst(tx.color), hex); one.konst = colorConst(tx.color); }
+      return one;
+    });
+    fx.spawns = e.spawns.map((sp, idx) => {
+      const id = String(sp.id).trim();
+      const one = { id: /^\d+$/.test(id) ? Number(id) : null, follow: !!sp.follow };
+      if (one.id === null) err('spawn', idx, 'id', `played effect ${idx + 1}: the id must be a whole number (its number in EffectIds)`);
+      else if (one.id === e.idNumber) err('spawn', idx, 'id', `played effect ${idx + 1}: an effect cannot play itself`);
+      ['tick', 'every', 'x', 'y', 'z', 'duration'].forEach((k) => { one[k] = compileExpr(sp[k], globalScope, 'spawn', idx, k); });
+      return one;
+    });
 
     // ---- layers ----
     const layerPlans = [];
@@ -202,6 +225,12 @@
       cs.captions.forEach((c, idx) => {
         if (!String(c.text).trim()) err('caption', idx, 'text', `caption ${idx + 1} has no text`);
       });
+      cs.commands.forEach((c, idx) => {
+        const cmd = String(c.cmd).trim();
+        if (!cmd) err('command', idx, 'cmd', `command ${idx + 1} is empty`);
+        else if (/[\r\n]/.test(c.cmd)) err('command', idx, 'cmd', `command ${idx + 1}: one command per line`);
+        if (c.t < 0 || c.t > e.duration) err('command', idx, 't', `command ${idx + 1}: tick ${c.t} is outside 0 - ${e.duration}`);
+      });
     }
 
     const plan = { e, firstParam, varPlan, layerPlans, colorsUsed, used, fx };
@@ -240,6 +269,19 @@
     if (!isConst(fx.flashAlpha, 0) && plan.colorsUsed.has(colorConst(e.flashColor))) {
       out(0, `c.flash(argb(${colorConst(e.flashColor)}, ${fxe(fx.flashAlpha, 0)}), ${fxe(fx.flashRadius, 24)});`);
     }
+    if (!isConst(fx.vigAlpha, 0) && plan.colorsUsed.has(colorConst(e.vigColor))) {
+      out(0, `c.vignette(argb(${colorConst(e.vigColor)}, ${fxe(fx.vigAlpha, 0)}), ${fxe(fx.vigRadius, 24)});`);
+    }
+    fx.texts.forEach((tx) => {
+      if (!tx.konst || (!tx.title.trim() && !tx.sub.trim())) return;
+      out(0, `c.text(${JSON.stringify(tx.title)}, ${JSON.stringify(tx.sub)}, ${fxe(tx.tick, 0)}, ${fxe(tx.len, 60)}, ` +
+        `argb(${tx.konst}, ${fxe(tx.alpha, 1)}), ${tx.pos}, ${fxe(tx.size, 2)}, ${fxe(tx.radius, 0)});`);
+    });
+    fx.spawns.forEach((sp) => {
+      if (sp.id === null || sp.id === e.idNumber) return;
+      out(0, `c.spawn(${sp.id}, ${fxe(sp.tick, 0)}, ${fxe(sp.every, 0)}, ${fxe(sp.x, 0)}, ${fxe(sp.y, 0)}, ${fxe(sp.z, 0)}, ` +
+        `${fxe(sp.duration, 0)}, ${sp.follow ? 'true' : 'false'});`);
+    });
 
     const live = layerPlans.filter((L) => !(B.skipBroken && L.broken));
     out(0, B.frameDecl());
@@ -496,7 +538,8 @@
   /** True if the effect draws or fires anything (else a cutscene needs no Java class). */
   function hasVisuals(e) {
     const zero = (v) => { const n = Number(String(v).trim()); return Number.isFinite(n) && n === 0; };
-    return e.layers.some((l) => l.enabled) || e.sounds.length > 0 || !zero(e.shakeAmt) || !zero(e.flashAlpha);
+    return e.layers.some((l) => l.enabled) || e.sounds.length > 0 || e.texts.length > 0 || e.spawns.length > 0 ||
+      !zero(e.shakeAmt) || !zero(e.flashAlpha) || !zero(e.vigAlpha);
   }
 
   /**
@@ -531,12 +574,14 @@
       smooth: cs.smooth,
       keys,
       captions: cs.captions.slice().sort((a, b) => a.t - b.t).map((c) => ({ t: Math.round(c.t), length: Math.round(c.len), text: c.text })),
+      commands: cs.commands.slice().sort((a, b) => a.t - b.t).map((c) => ({ t: Math.round(c.t), command: String(c.cmd).trim(), as: c.as })),
       studio: b64(JSON.stringify(e)),
     };
     // one key / caption per line keeps the file readable and diffable
     const list = (arr) => (arr.length ? `[\n${arr.map((x) => '    ' + JSON.stringify(x)).join(',\n')}\n  ]` : '[]');
-    return JSON.stringify(Object.assign({}, out, { keys: '__K__', captions: '__C__' }), null, 2)
-      .replace('"__K__"', () => list(keys)).replace('"__C__"', () => list(out.captions)) + '\n';
+    return JSON.stringify(Object.assign({}, out, { keys: '__K__', captions: '__C__', commands: '__M__' }), null, 2)
+      .replace('"__K__"', () => list(keys)).replace('"__C__"', () => list(out.captions))
+      .replace('"__M__"', () => list(out.commands)) + '\n';
   }
 
   /** Pulls the effect back out of an exported Java file, a cutscene .json or .vfx.json text. */

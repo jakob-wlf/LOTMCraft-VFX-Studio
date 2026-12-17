@@ -14,6 +14,7 @@
       <button id="btnNew" title="Start from a template">New…</button>
       <button id="btnOpen" title="Open a .vfx.json file or an exported .java file">Open…</button>
       <button id="btnSave" title="Save as .vfx.json (Ctrl+S)">Save</button>
+      <button id="btnLibrary" title="Designs kept in this browser">Library…</button>
       <button id="btnImport" title="Paste an exported Java class or .vfx.json text">Import…</button>
       <span class="sep"></span>
       <button id="btnUndo" title="Undo (Ctrl+Z)">↶</button>
@@ -42,6 +43,7 @@
     <section id="center">
       <div id="viewWrap">
         <canvas id="view"></canvas>
+        <div id="vignette"></div>
         <div id="flash"></div>
         <div id="cine" hidden>
           <div class="bar top"></div>
@@ -50,6 +52,7 @@
           <div class="skip">Hold <b>Shift</b> to skip</div>
           <div class="fade"></div>
         </div>
+        <div id="screenText"></div>
         <div id="viewInfo"></div>
         <div id="viewEvents"></div>
         <div id="viewError" hidden></div>

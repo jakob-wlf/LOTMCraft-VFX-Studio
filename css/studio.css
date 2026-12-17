@@ -395,3 +395,48 @@ input.expr.keyed { border-color: #6d5a2a; background: #17150f; }
 .trk-key.cut { background: #ff8a57; border-color: #ffd2bd; }
 .trk-key.sel { box-shadow: 0 0 0 2px #fff; }
 .trk-cap { position: absolute; top: 2px; height: 12px; border-radius: 3px; background: #4c4f6b; border: 1px solid #8f93c4; box-sizing: border-box; cursor: grab; overflow: hidden; font-size: 9px; color: #dfe1ff; padding-left: 3px; white-space: nowrap; }
+
+/* ---- vignette and screen text (VfxScreenFx in game) ---- */
+#vignette { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+#screenText { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+#screenText .slot { position: absolute; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+#screenText .stx-out { text-align: center; text-shadow: 0.08em 0.08em 0 rgba(0, 0, 0, 0.75); line-height: 1.15; font-weight: 600; }
+#screenText .stx-out .s { margin-top: 2px; }
+
+/* screen text rows (Effect tab) */
+.rowlist .item.stx { display: flex; flex-direction: column; align-items: stretch; min-width: 0; gap: 4px; padding: 6px; border: 1px solid var(--line, #2a2f45); border-radius: 6px; }
+.rowlist .item.stx .stx-row { display: flex; gap: 4px; }
+.rowlist .item.stx .stx-row input { flex: 1; min-width: 0; }
+.rowlist .item.stx .stx-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 8px; }
+.rowlist .item.stx .stx-grid label { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--dim, #9aa0bd); }
+.rowlist .item.stx .stx-grid label > input, .rowlist .item.stx .stx-grid label > select { flex: 1; min-width: 0; }
+.rowlist .item.stx .err[hidden] { display: none; }
+
+/* played effects rows */
+.rowlist .item.spw { grid-template-columns: 1fr 48px 44px 44px 24px 24px; }
+.rowlist .item.spw input { min-width: 0; font-size: 11.5px; }
+.rowlist .item.spw .spw-off { grid-column: 1 / -1; display: grid; grid-template-columns: 48px 1fr 1fr 1fr; gap: 4px; align-items: center; font-size: 11px; }
+.rowlist .item.spw .err { grid-column: 1 / -1; }
+.rowlist .item.spw .err[hidden] { display: none; }
+
+/* cutscene commands */
+.cmdlist .item.cmd { display: grid; grid-template-columns: 60px 1fr 24px; gap: 4px; align-items: center; }
+.cmdlist .item.cmd > .mono { grid-column: 1 / -1; font-size: 11.5px; min-width: 0; }
+.cmdlist .item.cmd .err { grid-column: 1 / -1; }
+.cmdlist .item.cmd .err[hidden] { display: none; }
+
+/* tracks: screen text bars, played effects and commands */
+.trk-cap.stx { background: #5b4a2c; border-color: #d1a75a; color: #ffe9bf; }
+.trk-sound.spawn { color: #9fe3a1; }
+.trk-sound.cmd { color: #ffb38a; }
+
+/* library */
+.library .lib-save { display: flex; gap: 6px; margin-bottom: 6px; }
+.library .lib-save input { flex: 1; min-width: 0; }
+.library .lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; max-height: 60vh; overflow: auto; }
+.library .lib-card { border: 1px solid var(--line, #2a2f45); border-radius: 8px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.library .lib-thumb { aspect-ratio: 16 / 9; background: #0c0e18; border-radius: 5px; overflow: hidden; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 28px; color: #4a5078; }
+.library .lib-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.library .lib-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library .lib-info { font-size: 11px; }
+.library .lib-actions { display: flex; gap: 4px; }
