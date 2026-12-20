@@ -121,6 +121,7 @@
       else colorsUsed.set(colorConst(e.flashColor), hex);
     }
     ['vigAlpha', 'vigRadius'].forEach((k) => { fx[k] = compileExpr(e[k], globalScope, 'effect', null, k); });
+    MODEL.POST_KEYS.concat(['postRadius']).forEach((k) => { fx[k] = compileExpr(e[k], globalScope, 'effect', null, k); });
     if (!isConst(fx.vigAlpha, 0)) {
       const hex = hexOf(e.vigColor, e.palette);
       if (hex === null) err('effect', null, 'vigColor', `vignette: unknown colour "${e.vigColor}"`);
@@ -288,6 +289,9 @@
     }
     if (!isConst(fx.vigAlpha, 0) && plan.colorsUsed.has(colorConst(e.vigColor))) {
       out(0, `c.vignette(argb(${colorConst(e.vigColor)}, ${fxe(fx.vigAlpha, 0)}), ${fxe(fx.vigRadius, 24)});`);
+    }
+    if (MODEL.POST_KEYS.some((k) => k !== 'postShock' && !isConst(fx[k], 0))) {
+      out(0, `c.post(${MODEL.POST_KEYS.map((k) => fxe(fx[k], 0)).join(', ')}, ${e.postCenter === 'screen' ? 'false' : 'true'}, ${fxe(fx.postRadius, 24)});`);
     }
     fx.texts.forEach((tx) => {
       if (!tx.konst || (!tx.title.trim() && !tx.sub.trim())) return;
@@ -578,7 +582,8 @@
   function hasVisuals(e) {
     const zero = (v) => { const n = Number(String(v).trim()); return Number.isFinite(n) && n === 0; };
     return e.layers.some((l) => l.enabled) || e.sounds.length > 0 || e.texts.length > 0 || e.spawns.length > 0 ||
-      !zero(e.shakeAmt) || !zero(e.flashAlpha) || !zero(e.vigAlpha);
+      !zero(e.shakeAmt) || !zero(e.flashAlpha) || !zero(e.vigAlpha) ||
+      MODEL.POST_KEYS.some((k) => k !== 'postShock' && !zero(e[k]));
   }
 
   /**

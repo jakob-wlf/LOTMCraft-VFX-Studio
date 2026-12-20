@@ -631,6 +631,8 @@
       models: [],
       // vignette: darkened (or tinted) screen edges for viewers nearby
       vigColor: 'ink', vigAlpha: '0', vigRadius: '24',
+      postImpact: '0', postLines: '0', postGrey: '0', postInvert: '0', postShockAmt: '0', postShock: '0',
+      postZoom: '0', postWarp: '0', postChroma: '0', postCracks: '0', postCenter: 'effect', postRadius: '24',
       // screen text (titles) and other effects played from this one
       texts: [], spawns: [],
       // cutscene: a camera path and who watches it (off = a plain effect)
@@ -666,6 +668,7 @@
   }
 
   const TEXT_POS = [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']];
+  const POST_KEYS = ['postGrey', 'postInvert', 'postImpact', 'postLines', 'postZoom', 'postWarp', 'postShock', 'postShockAmt', 'postChroma', 'postCracks'];
 
   function newText(tick) {
     return { title: 'Title text', sub: '', tick: String(Math.round(tick || 0)), len: '60', color: 'core', alpha: '1', pos: 'middle', size: '2', radius: '0' };
@@ -704,6 +707,8 @@
     }));
     ['gSize', 'gOpacity', 'shakeAmt', 'shakeRadius', 'flashAlpha', 'flashRadius', 'flashColor', 'vigColor', 'vigAlpha', 'vigRadius']
       .forEach((k) => { e[k] = String(e[k]); });
+    POST_KEYS.concat(['postRadius']).forEach((k) => { e[k] = String(e[k]); });
+    if (e.postCenter !== 'screen') e.postCenter = 'effect';
     e.texts = (e.texts || []).map((x) => {
       const o = Object.assign(newText(0), x);
       ['title', 'sub', 'tick', 'len', 'color', 'alpha', 'size', 'radius'].forEach((k) => { o[k] = String(o[k] ?? ''); });
@@ -776,6 +781,6 @@
     ANCHORS, ORIENTS, ANCHOR_JAVA, ORIENT_JAVA, TYPES, GROUPS, PRESETS,
     uid, newLayer, newEffect, newSound, normalize, className, constName,
     AUDIENCES, newCutscene, newCaption, cutsceneId,
-    COMMAND_AS, newCommand, TEXT_POS, newText, newSpawn, MODEL_ORDERS, modelName,
+    COMMAND_AS, newCommand, TEXT_POS, newText, newSpawn, MODEL_ORDERS, modelName, POST_KEYS,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

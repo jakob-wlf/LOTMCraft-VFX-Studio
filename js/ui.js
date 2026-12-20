@@ -473,6 +473,9 @@
     gSize: 'Size', gOpacity: 'Opacity', shakeAmt: 'Camera shake', shakeRadius: 'Shake radius',
     flashColor: 'Screen tint colour', flashAlpha: 'Screen tint', flashRadius: 'Tint radius',
     vigColor: 'Vignette colour', vigAlpha: 'Vignette', vigRadius: 'Vignette radius',
+    postImpact: 'Impact frame', postLines: 'Speed lines', postGrey: 'Desaturate', postInvert: 'Invert',
+    postShockAmt: 'Shockwave', postShock: 'Shockwave radius', postZoom: 'Zoom blur', postWarp: 'Distortion',
+    postChroma: 'Colour split', postCracks: 'Cracks', postCenter: 'Shader centre', postRadius: 'Shader radius',
   };
   function fieldLabel(l, key) {
     const p = M.TYPES[l.type].props.find((x) => x.key === key);
@@ -499,6 +502,7 @@
       if (e.where === 'spawn') S.folds.spawns = true;
       if (e.where === 'sound') S.folds.sounds = true;
       if (e.where === 'effect' && /^(shake|flash|vig)/.test(e.key)) S.folds.screen = true;
+      if (e.where === 'effect' && /^post/.test(e.key)) S.folds.post = true;
     }
     renderLayers();
     renderInspector();
@@ -921,7 +925,8 @@
     S.effect.layers.forEach(fix);
     S.effect.vars.forEach((v) => { v.expr = v.expr.replace(re, newName); });
     S.effect.sounds.forEach((x) => ['tick', 'volume', 'pitch', 'every'].forEach((k) => { x[k] = String(x[k]).replace(re, newName); }));
-    ['gSize', 'gOpacity', 'shakeAmt', 'shakeRadius', 'flashAlpha', 'flashRadius'].forEach((k) => { S.effect[k] = String(S.effect[k]).replace(re, newName); });
+    ['gSize', 'gOpacity', 'shakeAmt', 'shakeRadius', 'flashAlpha', 'flashRadius', 'vigAlpha', 'vigRadius'].concat(M.POST_KEYS, ['postRadius'])
+      .forEach((k) => { S.effect[k] = String(S.effect[k]).replace(re, newName); });
   }
 
   /** A select of the palette's colours (keeps an unknown name so the error shows). */
@@ -1053,6 +1058,28 @@
         el('div', { class: 'err', 'data-for': eek('vigColor'), hidden: true })),
       exprField({ label: 'Vignette alpha', obj: e, key: 'vigAlpha', ek: eek('vigAlpha'), kind: 'alpha', help: 'Darkens (ink) or tints the edges of the screen: fade(10, 20) * 0.6 for dread, a pulse for a heartbeat. 0 = none.' }),
       vigOn ? exprField({ label: 'Vignette radius', obj: e, key: 'vigRadius', ek: eek('vigRadius') }) : null));
+
+    const postOn = M.POST_KEYS.some((k) => k !== 'postShock' && !isDefault(e, k, '0'));
+    const centerSel = el('select', { 'data-ek': eek('postCenter') }, [['effect', 'On the effect'], ['screen', 'Screen centre']]
+      .map(([v, t]) => el('option', { value: v, text: t })));
+    centerSel.value = e.postCenter;
+    centerSel.addEventListener('change', () => { e.postCenter = centerSel.value; changed(); });
+    const postField = (key, label, help) => exprField({ label, obj: e, key, ek: eek(key), help });
+    box.append(foldSection('post', 'Screen shaders', postOn,
+      el('div', { class: 'desc', text: 'Post-processing of the whole picture for players near the effect, like an impact frame on a big hit. Every field is an amount from 0 (off) to about 1, worked out every frame; the strongest effect nearby wins.' }),
+      postField('postImpact', 'Impact frame', 'Black-and-white silhouette of the scene: t < 3 ? 1 : 0 for a 3-tick hit frame. Add Invert for the negative version.'),
+      postField('postLines', 'Speed lines', 'Flickering lines rushing toward the centre, drawn in the opposite tone of what is under them.'),
+      postField('postGrey', 'Desaturate', 'Drains the colour: 1 is grey. fade(10, 20) for a world losing its colour.'),
+      postField('postInvert', 'Invert', 'Turns the picture into its negative.'),
+      postField('postShockAmt', 'Shockwave', 'Strength of a ring that bends the picture as it passes.'),
+      postOn || !isDefault(e, 'postShock', '0') ? postField('postShock', 'Shockwave radius', 'Ring radius in screen heights from the centre: linear(0, 12, t) * 1.5 for a ring that sweeps out.') : null,
+      postField('postZoom', 'Zoom blur', 'Smears the picture toward the centre, as if rushing forward.'),
+      postField('postWarp', 'Distortion', 'Wavy heat-haze bending of the whole screen.'),
+      postField('postChroma', 'Colour split', 'Pulls red and blue apart from the centre outward.'),
+      postField('postCracks', 'Cracks', 'Shattered-glass cracks spreading out from the centre as it grows; shards shift a little.'),
+      el('div', { class: 'field' }, el('label', { text: 'Centre' }), el('div', { class: 'ctl' }, centerSel),
+        el('div', { class: 'err', 'data-for': eek('postCenter'), hidden: true })),
+      postOn ? exprField({ label: 'Shader radius', obj: e, key: 'postRadius', ek: eek('postRadius'), help: 'Blocks: fades out toward this distance (0 = everyone in range).' }) : null));
 
     // palette
     const pal = el('div', { class: 'rowlist' });
@@ -1720,6 +1747,7 @@
       vp.fpEye = [p.pos[0], p.pos[1] + eyeH, p.pos[2]];
       vp.fpDir = [-Math.sin(yr) * Math.cos(pr), -Math.sin(pr), Math.cos(yr) * Math.cos(pr)];
       vp.shake = alive ? cv.shakeAmt : 0;
+      vp.post = alive && cv.postFx ? { v: cv.postFx.v, at: cv.postFx.at, time: S.t } : null;
       vp.render(cv.buffers, o);
     }
     if (T) T.updatePlayhead();
@@ -2270,7 +2298,8 @@
       <h3>Sounds and the screen</h3>
       <p>The Effect tab plays <b>Sounds</b> at chosen ticks (they show as ♪ in the Tracks; turn on <b>Blips</b> in the preview to hear
       the timing), and can <b>shake the camera</b>, <b>tint the screen</b> and draw a <b>vignette</b> (dark or coloured screen edges)
-      for nearby players. <b>Screen text</b> puts big titles with an optional subtitle on their screens at chosen ticks (top, middle or
+      for nearby players. <b>Screen shaders</b> post-process their whole picture: impact frames, speed lines, a shockwave ring,
+      cracks, colour split and more. <b>Screen text</b> puts big titles with an optional subtitle on their screens at chosen ticks (top, middle or
       bottom; lang keys work). <b>Play effects</b> starts other registered effects (by their EffectIds number) at ticks, at an offset
       or on the same entity, so you can combine studio effects with the mod's own. <b>Whole effect</b> scales and fades everything at
       once. The <b>Theme</b> button recolours the palette in one go.</p>

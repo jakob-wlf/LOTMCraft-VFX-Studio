@@ -68,6 +68,132 @@
   const TEX_FS = `precision mediump float; varying vec4 vCol; varying vec2 vUv; uniform sampler2D uTex;
     void main() { vec4 c = texture2D(uTex, vUv) * vCol; if (c.a < 0.1) discard; gl_FragColor = c; }`;
 
+  const POST_VS = `attribute vec2 aPos; varying vec2 texCoord; void main() { texCoord = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`;
+  const POST_FS = `
+    precision highp float;
+
+    uniform sampler2D DiffuseSampler;
+    uniform vec2 OutSize;
+    uniform float Time;
+    uniform float Grey;
+    uniform float Invert;
+    uniform float Impact;
+    uniform float Lines;
+    uniform float Zoom;
+    uniform float Warp;
+    uniform float Shock;
+    uniform float ShockAmt;
+    uniform float Chroma;
+    uniform float Cracks;
+    uniform float CenterX;
+    uniform float CenterY;
+
+    varying vec2 texCoord;
+
+    const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+
+    float hash1(float n) {
+        return fract(sin(n * 127.1 + 11.3) * 43758.5453);
+    }
+
+    vec2 hash2(vec2 p) {
+        return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453);
+    }
+
+    vec3 split(vec2 uv, vec2 off) {
+        return vec3(texture2D(DiffuseSampler, uv + off).r, texture2D(DiffuseSampler, uv).g, texture2D(DiffuseSampler, uv - off).b);
+    }
+
+    void main() {
+        float aspect = OutSize.x / OutSize.y;
+        vec2 center = vec2(CenterX, CenterY);
+        vec2 uv = texCoord;
+        vec2 d = (uv - center) * vec2(aspect, 1.0);
+        float r = length(d);
+        vec2 dir = r > 0.0001 ? d / r : vec2(0.0, 1.0);
+        vec2 back = dir / vec2(aspect, 1.0);
+
+        if (Warp > 0.0) {
+            uv += Warp * 0.012 * vec2(sin(uv.y * 23.0 + Time * 0.31) + sin(uv.y * 7.0 - Time * 0.17),
+                    cos(uv.x * 19.0 + Time * 0.27) + sin(uv.x * 5.0 + Time * 0.13));
+        }
+
+        if (ShockAmt > 0.0) {
+            float k = (r - Shock) / 0.07;
+            uv -= back * ShockAmt * 0.06 * k * exp(-k * k);
+        }
+
+        float crack = 0.0;
+        if (Cracks > 0.0) {
+            float spread = Cracks * 1.8;
+            vec2 p = d * 2.8;
+            vec2 cell = floor(p);
+            float f1 = 9.0;
+            float f2 = 9.0;
+            vec2 near = cell;
+            for (int y = -1; y <= 1; y++) {
+                for (int x = -1; x <= 1; x++) {
+                    vec2 c = cell + vec2(float(x), float(y));
+                    vec2 q = c + hash2(c);
+                    float dist = length(p - q);
+                    if (dist < f1) {
+                        f2 = f1;
+                        f1 = dist;
+                        near = c;
+                    } else if (dist < f2) {
+                        f2 = dist;
+                    }
+                }
+            }
+            float reach = 1.0 - smoothstep(spread - 0.3, spread, r);
+            crack = (1.0 - smoothstep(0.0, 0.03, f2 - f1)) * reach;
+            uv += (hash2(near + 7.0) - 0.5) * 0.025 * min(Cracks, 1.0) * reach;
+        }
+
+        vec3 col;
+        vec2 off = back * Chroma * 0.01 * (0.3 + r);
+        if (Zoom > 0.0) {
+            vec3 sum = vec3(0.0);
+            for (int i = 0; i < 12; i++) {
+                float s = float(i) / 11.0;
+                sum += split(mix(uv, center, s * min(Zoom, 2.0) * 0.2), off);
+            }
+            col = sum / 12.0;
+        } else {
+            col = split(uv, off);
+        }
+
+        col = mix(col, vec3(dot(col, LUMA)), clamp(Grey, 0.0, 1.0));
+
+        if (Impact > 0.0) {
+            float grain = hash1(dot(floor(texCoord * OutSize / 2.0), vec2(1.0, 157.0)) + floor(Time * 0.5) * 13.0);
+            float lit = smoothstep(0.36, 0.44, dot(col, LUMA) + (grain - 0.5) * 0.08);
+            col = mix(col, vec3(lit), clamp(Impact, 0.0, 1.0));
+        }
+
+        if (Lines > 0.0) {
+            float a = atan(d.y, d.x) / 6.2831853 + 0.5;
+            float bins = 150.0;
+            float id = floor(a * bins);
+            float frame = floor(Time * 0.5);
+            float h = hash1(id * 1.7 + frame * 31.0);
+            float inner = 0.2 + 0.35 * hash1(id * 3.1 + frame * 5.0);
+            float width = (0.1 + 0.4 * hash1(id + frame * 7.0)) * smoothstep(inner, inner + 0.5, r);
+            float line = step(1.0 - clamp(Lines, 0.0, 1.0) * 0.55, h) * (1.0 - smoothstep(width * 0.5, width * 0.5 + 0.08, abs(fract(a * bins) - 0.5)));
+            line *= smoothstep(inner, inner + 0.12, r);
+            col = mix(col, vec3(dot(col, LUMA) > 0.5 ? 0.0 : 1.0), line * min(Lines, 1.0));
+        }
+
+        if (crack > 0.0) {
+            col = mix(col, vec3(dot(col, LUMA) > 0.6 ? 0.05 : 1.0), crack * 0.85);
+        }
+
+        col = mix(col, 1.0 - col, clamp(Invert, 0.0, 1.0));
+        gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+  const POST_UNIFORMS = ['Grey', 'Invert', 'Impact', 'Lines', 'Zoom', 'Warp', 'Shock', 'ShockAmt', 'Chroma', 'Cracks'];
+
   class Viewport {
     constructor(canvas) {
       this.el = canvas;
@@ -107,6 +233,9 @@
       this.fpDir = [0, 0, 1];
       this.shake = 0;
       this.roll = 0;
+      this.post = null;
+      this.postProg = null;
+      this.postTarget = null;
       // cutscene camera: { eye, dir, roll, fov } while looking through it (set by the studio every frame)
       this.cine = null;
       this.onLeaveCine = null;
@@ -212,6 +341,8 @@
     render(buffers, origin) {
       const gl = this.gl;
       this.resize();
+      const post = this.post && this.postReady() ? this.post : null;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, post ? this.postTarget.fb : null);
       gl.viewport(0, 0, this.el.width, this.el.height);
       const bg = this.scene.bg === 'custom' ? customBg(this.scene.sky) : (BACKGROUNDS[this.scene.bg] || BACKGROUNDS.night);
 
@@ -302,6 +433,71 @@
       }
       gl.depthMask(true);
       gl.disable(gl.BLEND);
+      if (post) this.drawPost(post, mvp, origin || [0, 0, 0]);
+    }
+
+    postReady() {
+      const gl = this.gl;
+      if (this.postProg === false) return false;
+      if (!this.postProg) {
+        try { this.postProg = program(gl, POST_VS, POST_FS); } catch (err) { console.error(err); this.postProg = false; return false; }
+      }
+      const w = this.el.width, h = this.el.height;
+      let t = this.postTarget;
+      if (!t) {
+        t = this.postTarget = { fb: gl.createFramebuffer(), tex: gl.createTexture(), depth: gl.createRenderbuffer(), w: 0, h: 0 };
+      }
+      if (t.w !== w || t.h !== h) {
+        gl.bindTexture(gl.TEXTURE_2D, t.tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.bindRenderbuffer(gl.RENDERBUFFER, t.depth);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, 0);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, t.depth);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        t.w = w; t.h = h;
+      }
+      return true;
+    }
+
+    drawPost(post, mvp, o) {
+      const gl = this.gl, p = this.postProg;
+      gl.disableVertexAttribArray(this.aCol);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, this.el.width, this.el.height);
+      gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.BLEND);
+      gl.useProgram(p);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.postTarget.tex);
+      gl.uniform1i(gl.getUniformLocation(p, 'DiffuseSampler'), 0);
+      gl.uniform2f(gl.getUniformLocation(p, 'OutSize'), this.el.width, this.el.height);
+      gl.uniform1f(gl.getUniformLocation(p, 'Time'), post.time || 0);
+      POST_UNIFORMS.forEach((name, i) => gl.uniform1f(gl.getUniformLocation(p, name), post.v[i] || 0));
+      let cx = 0.5, cy = 0.5;
+      if (post.at) {
+        const x = mvp[0] * o[0] + mvp[4] * o[1] + mvp[8] * o[2] + mvp[12];
+        const y = mvp[1] * o[0] + mvp[5] * o[1] + mvp[9] * o[2] + mvp[13];
+        const w = mvp[3] * o[0] + mvp[7] * o[1] + mvp[11] * o[2] + mvp[15];
+        if (w > 0.01) {
+          cx = Math.max(-0.5, Math.min(1.5, x / w * 0.5 + 0.5));
+          cy = Math.max(-0.5, Math.min(1.5, y / w * 0.5 + 0.5));
+        }
+      }
+      gl.uniform1f(gl.getUniformLocation(p, 'CenterX'), cx);
+      gl.uniform1f(gl.getUniformLocation(p, 'CenterY'), cy);
+      const ap = gl.getAttribLocation(p, 'aPos');
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.skyBuf);
+      gl.enableVertexAttribArray(ap);
+      gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 8, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.disableVertexAttribArray(ap);
+      gl.bindTexture(gl.TEXTURE_2D, null);
     }
 
     drawBuffer(tb, mode) {

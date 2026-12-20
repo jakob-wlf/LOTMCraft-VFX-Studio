@@ -299,6 +299,7 @@
       // events: the studio reads these after the first pass
       this.firstPass = false; this.prevT = -1;
       this.fired = []; this.shakeAmt = 0; this.flashCol = 0; this.vignetteCol = 0; this.texts = [];
+      this.postFx = null;
       // where the origin was [age] ticks ago, relative to now (set by the studio; VfxEffect records it in game)
       this.pastFn = null;
       this.tp = [0, 0, 0];
@@ -330,6 +331,7 @@
       Object.values(this.buffers.tex).forEach((b) => b.reset());
       this.quads = 0;
       this.fired = []; this.shakeAmt = 0; this.flashCol = 0; this.vignetteCol = 0; this.texts = [];
+      this.postFx = null;
     }
     param(i, def) {
       const v = this.params[i];
@@ -379,6 +381,26 @@
       if (!this.firstPass || clear(argb)) return;
       const c = fadeArgb(argb, this.reach(radius));
       if ((c >>> 24) > (this.vignetteCol >>> 24)) this.vignetteCol = c;
+    }
+    post(grey, invert, impact, lines, zoom, warp, shock, shockAmt, chroma, cracks, atEffect, radius) {
+      if (!this.firstPass) return;
+      const k = this.reach(radius);
+      if (k <= 0) return;
+      const v = [grey * k, invert * k, impact * k, lines * k, zoom * k, warp * k, shock, shockAmt * k, chroma * k, cracks * k];
+      let weight = 0;
+      for (let i = 0; i < v.length; i++) {
+        if (i === 6) continue;
+        if (!(v[i] > 0)) v[i] = 0;
+        weight += v[i];
+      }
+      if (weight <= 0.001) return;
+      const p = this.postFx;
+      if (!p) { this.postFx = { v, at: !!atEffect, weight }; return; }
+      for (let i = 0; i < v.length; i++) {
+        if (i === 6) continue;
+        if (i === 7) { if (v[7] > p.v[7]) { p.v[7] = v[7]; p.v[6] = v[6]; } } else if (v[i] > p.v[i]) p.v[i] = v[i];
+      }
+      if (weight > p.weight) { p.weight = weight; p.at = !!atEffect; }
     }
     spawn(id, tick, every, x, y, z, duration, follow) {
       if (this.firstPass && id >= 0 && this.crossed(tick, every)) this.fired.push({ kind: 'spawn', id, duration, follow });

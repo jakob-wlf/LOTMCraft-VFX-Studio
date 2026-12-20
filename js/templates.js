@@ -548,6 +548,20 @@
         L('ring', 'Ground ring', { radius: '1.5', width: '0.05', alpha: '0.6 * a * k', y: '0.04' }),
       ]),
     },
+    {
+      id: 'impact_frame', title: 'Impact frame', blurb: 'A heavy hit: a black-and-white impact frame with speed lines, a screen shockwave and cracks.',
+      make: () => effect({
+        name: 'ImpactFrame', duration: 40, follow: false, description: 'A heavy blow that freezes the screen for a moment.',
+        palette: [{ name: 'main', hex: '#ff6b6b' }, CORE, INK],
+        vars: [{ name: 'hit', expr: '1 - smooth(4, 7, t)' }, { name: 'after', expr: '1 - smooth(6, 30, t)' }],
+        shakeAmt: '4 * after', postImpact: 'hit', postLines: 'hit', postInvert: 't >= 2 && t < 4 ? 1 : 0',
+        postShockAmt: 'after', postShock: 'easeOut(linear(3, 20, t)) * 1.6', postChroma: '0.8 * after', postCracks: '0.6 * after',
+        sounds: [{ id: 'minecraft:entity.generic.explode', tick: '0', volume: '1', pitch: '0.7', every: '0' }],
+      }, [
+        L('glow', 'Flash', { anchor: 'origin', y: '1', color: 'core', size: '1.5 + 3 * (1 - after)', alpha: '0.8 * after' }),
+        L('ring', 'Ring', { radius: '0.5 + 6 * easeOut(linear(0, 15, t))', width: '0.2', alpha: 'after', y: '0.05' }),
+      ]),
+    },
   ];
 
   VFX.templates = TEMPLATES;
